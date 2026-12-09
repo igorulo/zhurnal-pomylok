@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Журнал помилок</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Робоча версія мінідодатка. Дизайн — як у prototype/index.html.
+   VOICE everyday work tool for a furniture workshop crew, calm and quick to use with one thumb
+   IDEA the workshop defect tag: a card tied to a part, marked in carpenter's red pencil
+   PICTURE the app itself: tabs with the form, journal cards, solutions and the cost overview
+   COLOUR white ground, walnut header band, red pencil accent for errors, green for solved
+   TYPE Unbounded 700 for titles and figures + Inter for text
+   LAYOUT one phone-width column centred on wide screens; bottom tab bar; sheets slide up */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121110);--pane:light-dark(#f5f3f0,#1d1b19);--ink:light-dark(#191614,#f1ede8);--mute:light-dark(#6b625b,#a69d95);--line:light-dark(#e4dfd9,#34302c);--wal:light-dark(#4a3326,#2a1d15);--wal2:light-dark(#6d4c39,#4a3326);--red:light-dark(#c8322a,#ff6a5e);--redbg:light-dark(#fbe9e7,#3a1d1a);--grn:light-dark(#1f7a4d,#5fd39a);--grnbg:light-dark(#e3f4ea,#16301f);--amb:light-dark(#9a6400,#f2b84b);--ambbg:light-dark(#fbf0d9,#33280f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--pane);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.app{max-width:520px;margin:0 auto;min-height:100%;background:var(--bg);display:flex;flex-direction:column;box-shadow:0 0 0 1px var(--line)}
+header{background:var(--wal);color:#fff;padding:14px 16px 16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;opacity:.9}
+.top select{font:inherit;font-size:14px;background:var(--wal2);color:#fff;border:1px solid #ffffff40;border-radius:8px;padding:6px 8px;min-height:36px}
+h1{font:700 26px/1.1 Unbounded,sans-serif;letter-spacing:-.02em;margin:12px 0 4px}
+.sub{font-size:14px;opacity:.8;margin:0}
+main{flex:1;padding:16px 16px 96px}
+h2{font:700 19px/1.2 Unbounded,sans-serif;margin:4px 0 12px;letter-spacing:-.01em}
+label.l{display:block;font-weight:600;font-size:14px;margin:16px 0 6px}
+input[type=text],input[type=number],input[type=search],textarea,select.f{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px}
+textarea{min-height:96px;resize:vertical}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--red) 55%,transparent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:9px 14px;min-height:40px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scrollx{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.scrollx .chip{flex:none}
+.btn{font:600 16px Inter,sans-serif;border:0;border-radius:12px;padding:14px 18px;min-height:50px;cursor:pointer;background:var(--red);color:#fff;width:100%}
+.btn.sec{background:var(--pane);color:var(--ink);border:1px solid var(--line)}
+.btn:active{transform:translateY(1px)}
+.photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.photos img,.ph{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.ph{display:grid;place-items:center;background:var(--pane);color:var(--mute)}
+.add{display:grid;place-items:center;width:72px;height:72px;border:1.5px dashed var(--mute);border-radius:10px;color:var(--mute);cursor:pointer;font-size:28px}
+.add input{display:none}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.card{position:relative;border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px 18px;margin-bottom:10px;background:var(--bg);cursor:pointer;overflow:hidden}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--red)}
+.card.ok::before{background:var(--grn)}
+.card.rev::before{background:var(--amb)}
+.card:hover{border-color:var(--mute)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.no{font:700 15px Unbounded,sans-serif}
+.meta{font-size:13px;color:var(--mute)}
+.desc{margin:6px 0 8px;font-size:15px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:12.5px;padding:3px 9px;border-radius:999px;background:var(--pane);color:var(--ink);white-space:nowrap}
+.st{font-size:12.5px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.st.new{background:var(--redbg);color:var(--red)}
+.st.rev{background:var(--ambbg);color:var(--amb)}
+.st.ok{background:var(--grnbg);color:var(--grn)}
+.sol{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.sol h3{font-size:16px;margin:0 0 4px;line-height:1.3}
+.sol h4{font-size:13px;margin:12px 0 4px;color:var(--mute);font-weight:600}
+.sol ol{margin:0;padding-left:20px;font-size:15px}
+.sol li{margin:2px 0}
+.rep{font-size:13px;color:var(--red);font-weight:600;white-space:nowrap}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:18px}
+.kpi{background:var(--pane);border-radius:12px;padding:12px}
+.kpi b{display:block;font:700 clamp(18px,5vw,24px)/1.1 Unbounded,sans-serif;white-space:nowrap}
+.kpi span{font-size:12.5px;color:var(--mute)}
+.bars{margin-bottom:22px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;margin:7px 0}
+.bar i{display:block;height:14px;border-radius:4px;background:var(--red)}
+.bar.alt i{background:var(--wal2)}
+.bar em{font-style:normal;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+nav button{font:600 12.5px Inter,sans-serif;background:none;border:0;color:var(--mute);padding:10px 4px 12px;min-height:58px;cursor:pointer;display:grid;justify-items:center;gap:3px}
+nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-current=page]{color:var(--red)}
+.sheet{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;justify-content:center;z-index:5}
+.sheet.on{display:flex}
+.sheet>div{background:var(--bg);width:100%;max-width:520px;max-height:90%;overflow-y:auto;border-radius:18px 18px 0 0;padding:18px 16px 24px;animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.sheet>div{animation:none}}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:-6px auto 12px}
+.box{background:var(--pane);border-radius:12px;padding:12px;margin-top:12px;font-size:15px}
+.adm{border:1.5px solid var(--amb);border-radius:14px;padding:4px 14px 14px;margin-top:16px}
+.adm>p{font-size:13px;color:var(--amb);font-weight:600;margin:10px 0 0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);width:calc(100% - 32px);max-width:488px;background:var(--ink);color:var(--bg);border-radius:14px;padding:14px;font-size:15px;display:none;z-index:6}
+.toast.on{display:block}
+.empty{text-align:center;color:var(--mute);padding:30px 10px}
+.note{font-size:13px;color:var(--mute);text-align:center;margin:18px 0 0}
+</style>
+<style>
+.top b{font-weight:600}
+.del{position:relative}
+.del button{position:absolute;top:-6px;right:-6px;width:26px;height:26px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font-size:15px;line-height:1;cursor:pointer}
+.photos a img{display:block}
+.big{width:100%;max-height:60vh;object-fit:contain;border-radius:12px;background:var(--pane)}
+.screen{padding:48px 20px;text-align:center}
+.screen h2{margin-bottom:8px}
+.screen p{color:var(--mute);max-width:32em;margin:0 auto 18px}
+.spin{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--red);border-radius:50%;margin:0 auto 14px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.btn[disabled]{opacity:.6;cursor:wait}
+.person{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.person .two{margin-top:8px}
+.linkbtn{background:none;border:0;color:var(--red);font:600 15px Inter,sans-serif;padding:10px 0;cursor:pointer;min-height:44px}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+ <div class="top"><span>Меблева Хата</span><span id="who"></span></div>
+ <h1 id="ttl">Журнал помилок</h1>
+ <p class="sub" id="subt">Завантаження…</p>
+</header>
+<main id="main"><div class="screen"><div class="spin"></div><p>Завантаження…</p></div></main>
+<nav id="nav"></nav>
+</div>
+<div class="sheet" id="sheet"><div id="sheetIn"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+const tg=window.Telegram&&window.Telegram.WebApp;
+const STAGES=['Замір','Дизайн-проєкт','Конструювання','Розкрій','Крайкування','Збірка','Монтаж'];
+const ROLE_OF={'Замір':'Дизайнер','Дизайн-проєкт':'Дизайнер','Конструювання':'Конструктор','Розкрій':'Складальник','Крайкування':'Складальник','Збірка':'Складальник','Монтаж':'Монтажник'};
+const ROLES=['Дизайнер','Конструктор','Складальник','Монтажник'];
+const CATS=['Розміри','Матеріал / колір','Фурнітура','Присадка','Кромка','Комунікації','Узгодження з клієнтом','Пошкодження'];
+const STATUSES=['Нова','На розборі','Розібрано'];
+const SCLS={'Нова':'new','На розборі':'rev','Розібрано':'ok'};
+const USER_ST=['Активний','Очікує','Заблокований'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>n==null?'—':Number(n).toLocaleString('uk-UA')+' грн';
+const fdate=s=>{const[y,m,d]=String(s).split('-').map(Number);return y?new Date(y,m-1,d).toLocaleDateString('uk-UA',{day:'numeric',month:'long'}):''};
+const ymd=t=>t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+const thumb=id=>'https://drive.google.com/thumbnail?id='+encodeURIComponent(id)+'&sz=w800';
+const qp=new URLSearchParams(location.search);
+let API=qp.get('api');
+try{if(API)localStorage.setItem('mh-api',API);else API=localStorage.getItem('mh-api')}catch(e){}
+
+let me=null,errs=[],sols=[],users=[];
+let held=null,tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[]},busy=false;
+const isAdm=()=>me&&me.role==='Адмін';
+
+if(tg){tg.ready();tg.expand();
+ const th=()=>{document.documentElement.dataset.theme=tg.colorScheme==='dark'?'dark':'light'};th();tg.onEvent('themeChanged',th);
+ try{tg.setHeaderColor('#4a3326')}catch(e){}
+ tg.BackButton&&tg.BackButton.onClick(()=>close());}
+
+async function api(action,data){
+ const r=await fetch(API,{method:'POST',body:JSON.stringify(Object.assign({action,initData:tg?tg.initData:''},data||{}))});
+ if(!r.ok)throw new Error('Сервер не відповів ('+r.status+')');
+ const j=await r.json();if(j.error)throw new Error(j.error);return j}
+
+function screen(title,text,spin){$('main').innerHTML=`<div class="screen">${spin?'<div class="spin"></div>':''}<h2>${esc(title)}</h2><p>${esc(text)}</p>${spin?'':'<button class="btn sec" id="rt" style="max-width:260px">Спробувати ще раз</button>'}</div>`;$('nav').innerHTML='';const rt=$('rt');if(rt)rt.onclick=load}
+
+async function load(){
+ if(!tg||!tg.initData){$('subt').textContent='';screen('Відкрийте через Telegram','Журнал працює всередині Telegram: відкрийте бота «Меблевої Хати» і натисніть кнопку «Журнал» унизу чату.');return}
+ if(!API){screen('Не вказано адресу сервера','Попросіть адміністратора перевірити налаштування бота (API_URL).');return}
+ try{const j=await api('init');me=j.me;
+  $('who').innerHTML=`<b>${esc(me.name)}</b>${me.role?' · '+esc(me.role==='Адмін'?'адмін':me.role.toLowerCase()):''}`;
+  if(me.status!=='Активний'){$('ttl').textContent='Журнал помилок';$('subt').textContent='';
+   screen(me.status==='Заблокований'?'Доступ закрито':'Заявку надіслано',me.status==='Заблокований'?'Зверніться до адміністратора.':'Адміністратор отримав сповіщення. Коли він призначить вам роль, бот напише в цей чат.');return}
+  errs=j.errors||[];sols=j.sols||[];users=j.users||[];
+  try{if(tg.requestWriteAccess&&!localStorage.getItem('mh-wa')){localStorage.setItem('mh-wa','1');tg.requestWriteAccess()}}catch(e){}
+  render()}
+ catch(e){screen('Не вдалося завантажити',e.message)}}
+async function refresh(){const j=await api('init');errs=j.errors||[];sols=j.sols||[];users=j.users||[]}
+
+const HEAD={new:['Нова помилка','Записати займає хвилину'],log:['Журнал помилок','Усі помилки команди'],sol:['Рішення','Як уникнути і що робити'],sum:['Огляд','Скільки коштують помилки'],ppl:['Люди','Доступ і ролі']};
+const IC={new:'<path d="M12 5v14M5 12h14"/>',log:'<path d="M4 6h16M4 12h16M4 18h10"/>',sol:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',sum:'<path d="M5 20V10M12 20V4M19 20v-7"/>',ppl:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>'};
+const TABS=()=>[['new','Нова'],['log','Журнал'],['sol','Рішення'],...(isAdm()?[['sum','Огляд'],['ppl','Люди']]:[])];
+const chips=(arr,cur,attr)=>arr.map(x=>`<button type="button" class="chip" data-${attr}="${esc(x)}" aria-pressed="${x===cur}">${esc(x)}</button>`).join('');
+const opts=(arr,cur,empty)=>(empty!=null?`<option value="">${esc(empty)}</option>`:'')+arr.map(x=>`<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
+const solOf=id=>sols.find(s=>s.id===id);
+const reps=id=>errs.filter(e=>e.sol===id).length;
+const waiting=()=>users.filter(u=>u.status==='Очікує').length;
+
+function card(e){
+ return `<div class="card ${e.s==='Розібрано'?'ok':e.s==='На розборі'?'rev':''}" data-err="${e.id}" tabindex="0" role="button"><div class="row"><span class="no">№ ${e.id}</span><span class="st ${SCLS[e.s]||'new'}">${esc(e.s)}</span></div>
+ <div class="meta">${fdate(e.d)} · ${esc(e.o)}</div><p class="desc">${esc(e.tx)}</p>
+ <div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span>${e.ph.length?`<span class="tag">Фото: ${e.ph.length}</span>`:''}${isAdm()?`<span class="tag"><b>${money(e.cost)}</b></span>`:''}</div></div>`}
+function solCard(s){const n=reps(s.id);
+ return `<div class="sol"><div class="row"><h3>${esc(s.t)}</h3>${n?`<span class="rep">${n}×</span>`:''}</div>
+ <div class="meta">${esc(s.st)} · ${esc(s.c)} · ${esc(s.r)}</div>
+ ${s.why?`<h4>Чому стається</h4><div>${esc(s.why)}</div>`:''}
+ <h4>Як уникнути</h4><ol>${s.pre.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
+ <h4>Якщо вже сталося</h4><ol>${s.fix.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></div>`}
+
+const V={
+new:()=>`<form id="fm">
+ <label class="l" for="o">Замовлення</label><input type="text" id="o" maxlength="120" placeholder="№ або прізвище клієнта" value="${esc(draft.o||'')}">
+ <label class="l">Етап, де допустили помилку</label><div class="chips">${chips(STAGES,draft.st,'st')}</div>
+ <label class="l">Що не так</label><div class="chips">${chips(CATS,draft.c,'c')}</div>
+ <label class="l" for="r">Чия ділянка</label><select class="f" id="r">${opts(ROLES,draft.r||ROLE_OF[draft.st]||'',draft.st?null:'— оберіть етап або ділянку —')}</select>
+ <p class="hint">Підставляється за етапом. Це не пошук винних, а адреса, куди піде пояснення.</p>
+ <label class="l" for="tx">Опис</label><textarea id="tx" maxlength="2000" placeholder="Що побачили і що вже зробили на місці">${esc(draft.tx||'')}</textarea>
+ <label class="l">Фото</label><div class="photos">${draft.ph.map((u,i)=>`<span class="del"><img src="${u}" alt="Фото ${i+1}"><button type="button" data-rm="${i}" aria-label="Прибрати фото">×</button></span>`).join('')}${draft.ph.length<6?'<label class="add" aria-label="Додати фото">+<input type="file" id="ph" accept="image/*" multiple></label>':''}</div>
+ <p class="hint">До 6 фото. Можна зняти камерою або вибрати з галереї.</p>
+ <div style="margin-top:22px"><button class="btn" type="submit" id="go">Записати помилку</button></div></form>`,
+log:()=>{const mine=fRole==='Мої';
+ const list=errs.filter(e=>(fRole==='Усі'||(mine?(e.byId===me.id||e.r===me.role):e.r===fRole))&&(!q||(e.tx+' '+e.o+' '+e.c+' '+e.id).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.id-a.id);
+ return `<input type="search" id="q" placeholder="Пошук: замовлення, опис, номер" value="${esc(q)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі','Мої',...ROLES],fRole,'fr')}</div>
+ ${list.map(card).join('')||`<p class="empty">${errs.length?'Нічого не знайдено':'Помилок ще немає. Перша запишеться у вкладці «Нова».'}</p>`}`},
+sol:()=>{const l=sols.filter(s=>(fSol==='Усі'||s.r===fSol)&&(!qs||(s.t+' '+s.c+' '+s.why+' '+s.st).toLowerCase().includes(qs.toLowerCase()))).sort((a,b)=>reps(b.id)-reps(a.id));
+ return `<input type="search" id="qs" placeholder="Пошук: кромка, плінтус, петля" value="${esc(qs)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі',...ROLES],fSol,'fs')}</div>
+ ${isAdm()?'<button class="btn sec" id="ns" style="margin-bottom:12px">＋ Нове рішення</button>':''}${l.map(solCard).join('')||'<p class="empty">Нічого не знайдено</p>'}`},
+sum:()=>{const t=new Date();t.setDate(t.getDate()-30);const from=ymd(t);
+ const m=errs.filter(e=>e.d>=from);const tot=m.reduce((a,e)=>a+(e.cost||0),0);const done=m.filter(e=>e.s==='Розібрано').length;
+ const grp=(key,arr)=>{const r=arr.map(k=>{const g=m.filter(e=>e[key]===k);return[k,g.reduce((a,e)=>a+(e.cost||0),0),g.length]}).filter(x=>x[2]);const mx=Math.max(1,...r.map(x=>x[1]));
+  return r.sort((a,b)=>b[1]-a[1]||b[2]-a[2]).map(x=>`<div class="bar ${key==='r'?'alt':''}"><span>${esc(x[0])}</span><i style="width:${Math.max(2,x[1]/mx*100)}%"></i><em>${money(x[1])}</em></div>`).join('')||'<p class="meta">Ще немає даних</p>'};
+ const top=sols.map(s=>[s,reps(s.id)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,5);
+ const wait=errs.filter(e=>e.s!=='Розібрано').length,nocost=errs.filter(e=>e.cost==null).length;
+ return `<div class="kpis"><div class="kpi"><b>${m.length}</b><span>помилок за 30 днів</span></div><div class="kpi"><b>${(tot/1000).toLocaleString('uk-UA',{maximumFractionDigits:1})} тис.</b><span>грн втрат</span></div><div class="kpi"><b>${m.length?Math.round(done/m.length*100):0}%</b><span>розібрано</span></div></div>
+ ${wait||nocost?`<div class="box" style="margin:0 0 18px">${wait?`<b>${wait} чекають розбору.</b> `:''}${nocost?`Без вартості: ${nocost}. `:''}Відкрийте в журналі й заповніть.</div>`:''}
+ <h2>Втрати за етапами</h2><div class="bars">${grp('st',STAGES)}</div>
+ <h2>Втрати за ділянками</h2><div class="bars">${grp('r',ROLES)}</div>
+ <h2>Що повторюється</h2>${top.map(([s,n])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(s.t)}</span><span class="rep">${n}×</span></div>`).join('')||'<p class="meta">Поки нічого не повторюється</p>'}`},
+ppl:()=>{const ord={'Очікує':0,'Активний':1,'Заблокований':2};
+ return `<p class="hint" style="margin:0 0 12px">Нові працівники відкривають бота й натискають «Журнал». Тут вони з'являються зі статусом «Очікує»: оберіть роль і статус «Активний».</p>
+ ${users.slice().sort((a,b)=>ord[a.status]-ord[b.status]).map(u=>`<div class="person"><div class="row"><b>${esc(u.name)}</b><span class="st ${u.status==='Активний'?'ok':u.status==='Очікує'?'rev':'new'}">${esc(u.status)}</span></div>
+  ${u.username?`<div class="meta">@${esc(u.username)}</div>`:''}
+  <div class="two"><select class="f" data-ur="${esc(u.id)}" aria-label="Роль">${opts([...ROLES,'Адмін'],u.role,'— роль —')}</select><select class="f" data-us="${esc(u.id)}" aria-label="Статус">${opts(USER_ST,u.status)}</select></div>
+  <button class="linkbtn" data-usave="${esc(u.id)}">Зберегти</button></div>`).join('')}`}
+};
+
+function render(){
+ $('ttl').textContent=HEAD[tab][0];$('subt').textContent=HEAD[tab][1];
+ $('nav').innerHTML=TABS().map(([k,n])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}><svg viewBox="0 0 24 24">${IC[k]}</svg>${n}${k==='ppl'&&waiting()?` (${waiting()})`:''}</button>`).join('');
+ $('main').innerHTML=V[tab]();
+ const qi=$('q'),qsi=$('qs');
+ if(qi)qi.oninput=e=>{q=e.target.value;render();const n=$('q');n.focus();n.setSelectionRange(q.length,q.length)};
+ if(qsi)qsi.oninput=e=>{qs=e.target.value;render();const n=$('qs');n.focus();n.setSelectionRange(qs.length,qs.length)};
+ const ns=$('ns');if(ns)ns.onclick=()=>solForm(null);
+ const fm=$('fm');if(fm)bindForm(fm)}
+
+function bindForm(fm){
+ const keep=()=>{draft.o=$('o').value;draft.tx=$('tx').value;draft.r=$('r').value};
+ fm.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{keep();draft.st=b.dataset.st;draft.r=ROLE_OF[draft.st];render()});
+ fm.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{keep();draft.c=b.dataset.c;render()});
+ fm.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{keep();draft.ph.splice(+b.dataset.rm,1);render()});
+ const ph=$('ph');if(ph)ph.onchange=async e=>{keep();const files=[...e.target.files].slice(0,6-draft.ph.length);
+  for(const f of files){try{draft.ph.push(await shrink(f))}catch(x){toast('Не вдалося прочитати одне з фото.')}}render()};
+ fm.onsubmit=async ev=>{ev.preventDefault();if(busy)return;keep();
+  if(!draft.o.trim()||!draft.st||!draft.c||!draft.r||!draft.tx.trim()){toast('Заповніть замовлення, етап, що не так, ділянку й опис.');return}
+  busy=true;const go=$('go');go.disabled=true;go.textContent='Надсилаю…';
+  try{const j=await api('add',{o:draft.o,st:draft.st,c:draft.c,r:draft.r,tx:draft.tx,photos:draft.ph});
+   const match=sols.find(s=>s.c===draft.c&&s.st===draft.st)||sols.find(s=>s.c===draft.c);
+   draft={st:'',c:'',ph:[]};await refresh().catch(()=>{});render();
+   tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred('success');
+   toast(`<b>Записано № ${esc(j.id)}.</b> Адміністратор отримав сповіщення.`+(match?`<br><br>Схожа помилка вже була: «${esc(match.t)}». Що робити: ${esc(match.fix[0]||'')}.`:''))}
+  catch(e){toast('Не записано: '+esc(e.message));go.disabled=false;go.textContent='Записати помилку'}
+  finally{busy=false}}}
+
+function shrink(file){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{const k=Math.min(1,1280/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);res(c.toDataURL('image/jpeg',.82))};img.onerror=rej;img.src=URL.createObjectURL(file)})}
+
+function openSheet(html){$('sheetIn').innerHTML='<div class="grab"></div>'+html;$('sheet').classList.add('on');$('sheetIn').scrollTop=0;tg&&tg.BackButton&&tg.BackButton.show()}
+function close(){$('sheet').classList.remove('on');tg&&tg.BackButton&&tg.BackButton.hide()}
+
+function openErr(id){
+ const e=errs.find(x=>x.id===id);if(!e)return;const s=solOf(e.sol);
+ openSheet(`<div class="row"><h2 style="margin:0">Помилка № ${e.id}</h2><span class="st ${SCLS[e.s]||'new'}">${esc(e.s)}</span></div>
+ <div class="meta" style="margin-top:4px">${fdate(e.d)} · ${esc(e.o)} · записав(-ла) ${esc(e.by)}</div>
+ <p class="desc">${esc(e.tx)}</p><div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span></div>
+ ${e.ph.length?`<div class="photos">${e.ph.map(p=>`<a href="#" data-big="${esc(p)}"><img src="${thumb(p)}" alt="Фото помилки" loading="lazy"></a>`).join('')}</div>`:''}
+ ${e.cause?`<div class="box"><b>Причина:</b> ${esc(e.cause)}</div>`:''}
+ ${s?`<h2 style="margin-top:18px">Що робити</h2>${solCard(s)}`:'<div class="box">Рішення ще не додано. Адміністратор розбере помилку й надішле пояснення в Telegram.</div>'}
+ ${isAdm()?`<div class="adm"><p>Лише для адміністратора</p>
+  <div class="two"><div><label class="l" for="ec">Вартість, грн</label><input type="number" id="ec" inputmode="numeric" min="0" value="${e.cost??''}" placeholder="0"></div>
+  <div><label class="l" for="es">Статус</label><select class="f" id="es">${opts(STATUSES,e.s)}</select></div></div>
+  <label class="l" for="ecs">Справжня причина</label><input type="text" id="ecs" maxlength="500" value="${esc(e.cause)}" placeholder="Чому так сталося">
+  <label class="l" for="esl">Рішення з бази</label><select class="f" id="esl"><option value="">— не вибрано —</option>${sols.map(x=>`<option value="${x.id}" ${x.id===e.sol?'selected':''}>${esc(x.t)}</option>`).join('')}</select>
+  <button class="linkbtn" id="nsl">＋ Немає потрібного — створити рішення</button>
+  <p class="hint">Коли ви оберете нове рішення і збережете, пояснення піде в Telegram автору і всім людям ділянки «${esc(e.r)}».</p>
+  <div style="margin-top:14px"><button class="btn" id="esv">Зберегти</button></div></div>`:''}
+ <div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);
+ $('cls').onclick=close;
+ const nsl=$('nsl');if(nsl)nsl.onclick=()=>{held={id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value};solForm(Object.assign({},e,{cause:held.cause}))};
+ if(isAdm()&&held&&held.id===e.id){$('ec').value=held.cost;$('es').value=held.s;$('ecs').value=held.cause;held=null}
+ const sv=$('esv');if(sv)sv.onclick=async()=>{sv.disabled=true;sv.textContent='Зберігаю…';
+  try{const j=await api('update',{id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,sol:$('esl').value});await refresh();close();render();
+   toast(`№ ${e.id} збережено.`+(j.sent?` Пояснення надіслано в Telegram (отримувачів: ${j.sent}).`:''))}
+  catch(x){toast('Не збережено: '+esc(x.message));sv.disabled=false;sv.textContent='Зберегти'}}}
+
+function solForm(forErr){
+ const st=forErr?forErr.st:'',c=forErr?forErr.c:'',r=forErr?forErr.r:'';
+ openSheet(`<h2>Нове рішення</h2>
+ <label class="l" for="nt">Назва типової помилки</label><input type="text" id="nt" maxlength="200" placeholder="Наприклад: не врахований плінтус при замірі">
+ <div class="two"><div><label class="l" for="nst">Етап</label><select class="f" id="nst">${opts(STAGES,st,'—')}</select></div><div><label class="l" for="nc">Що не так</label><select class="f" id="nc">${opts(CATS,c,'—')}</select></div></div>
+ <label class="l" for="nr">Ділянка</label><select class="f" id="nr">${opts(ROLES,r,'—')}</select>
+ <label class="l" for="nw">Чому стається</label><textarea id="nw" maxlength="500" style="min-height:70px">${esc(forErr?forErr.cause:'')}</textarea>
+ <label class="l" for="np">Як уникнути</label><textarea id="np" placeholder="Кожен пункт з нового рядка"></textarea>
+ <label class="l" for="nf">Що робити, якщо вже сталося</label><textarea id="nf" placeholder="Кожен крок з нового рядка"></textarea>
+ <div style="margin-top:18px"><button class="btn" id="nsv">Додати в базу</button></div>
+ <div style="margin-top:10px"><button class="btn sec" id="ncl">Скасувати</button></div>`);
+ $('ncl').onclick=()=>forErr?openErr(forErr.id):close();
+ $('nsv').onclick=async()=>{const b=$('nsv');const ln=id=>$(id).value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const d={t:$('nt').value,st:$('nst').value,c:$('nc').value,r:$('nr').value,why:$('nw').value,pre:ln('np'),fix:ln('nf')};
+  if(!d.t.trim()||!d.st||!d.c||!d.r||!d.pre.length||!d.fix.length){toast('Заповніть назву, етап, що не так, ділянку і хоча б по одному пункту.');return}
+  b.disabled=true;b.textContent='Додаю…';
+  try{const j=await api('addSol',d);await refresh();render();
+   if(forErr){openErr(forErr.id);$('esl').value=String(j.id);toast('Рішення додано. Натисніть «Зберегти», щоб надіслати пояснення.')}else{close();toast('Рішення додано в базу.')}}
+  catch(x){toast('Не додано: '+esc(x.message));b.disabled=false;b.textContent='Додати в базу'}}}
+
+function showBig(id){openSheet(`<img class="big" src="${thumb(id)}" alt="Фото помилки"><div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);$('cls').onclick=close}
+
+async function saveUser(id){
+ const role=document.querySelector(`[data-ur="${CSS.escape(id)}"]`).value,status=document.querySelector(`[data-us="${CSS.escape(id)}"]`).value;
+ try{await api('setUser',{id,role,status});await refresh();render();toast('Збережено.')}
+ catch(x){toast('Не збережено: '+esc(x.message))}}
+
+let tt;function toast(h){const t=$('toast');t.innerHTML=h;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),7000)}
+$('toast').onclick=()=>$('toast').classList.remove('on');
+$('sheet').onclick=e=>{if(e.target.id==='sheet')close()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close();if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.err)openErr(+e.target.dataset.err)});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-tab],[data-err],[data-fr],[data-fs],[data-big],[data-usave]');if(!t)return;
+ if(t.dataset.tab){tab=t.dataset.tab;render();window.scrollTo(0,0);if(tab!=='new'){const at=tab;refresh().then(()=>{if(tab===at&&!$('sheet').classList.contains('on'))render()}).catch(()=>{})}}
+ else if(t.dataset.err)openErr(+t.dataset.err);
+ else if(t.dataset.fr){fRole=t.dataset.fr;render()}
+ else if(t.dataset.fs){fSol=t.dataset.fs;render()}
+ else if(t.dataset.big){e.preventDefault();showBig(t.dataset.big)}
+ else if(t.dataset.usave)saveUser(t.dataset.usave)});
+load();
+}
+</script>
+</body>
+</html>

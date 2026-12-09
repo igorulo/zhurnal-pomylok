@@ -1,0 +1,321 @@
+/**
+ * Журнал помилок «Меблевої Хати» — бекенд на Google Apps Script.
+ *
+ * Що робить:
+ *  - приймає запити від мінідодатка Telegram і перевіряє підпис Telegram;
+ *  - записує помилки в Google Таблицю, фото — на Google Диск;
+ *  - надсилає сповіщення в Telegram: адміністраторам про нові помилки,
+ *    працівникам — пояснення, що робити;
+ *  - щопонеділка надсилає звіт, щомісяця робить копію таблиці.
+ *
+ * Властивості скрипта (Налаштування проєкту → Властивості скрипта):
+ *  BOT_TOKEN  — токен бота від @BotFather (нікому не пересилайте);
+ *  WEBAPP_URL — адреса сторінки мінідодатка (app/index.html);
+ *  API_URL    — адреса розгортання цього скрипта (веб-застосунок, /exec).
+ * Решту (SHEET_ID, папки) функція setup() заповнить сама.
+ */
+
+const SHEETS = {
+  E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено'] },
+  S: { name: 'Рішення', head: ['ID', 'Назва', 'Етап', 'Що не так', 'Ділянка', 'Чому стається', 'Як уникнути', 'Що робити, якщо сталося'] },
+  U: { name: 'Люди', head: ['Telegram ID', "Ім'я", 'Username', 'Роль', 'Статус', 'Додано'] }
+};
+const STAGES = ['Замір', 'Дизайн-проєкт', 'Конструювання', 'Розкрій', 'Крайкування', 'Збірка', 'Монтаж'];
+const CATS = ['Розміри', 'Матеріал / колір', 'Фурнітура', 'Присадка', 'Кромка', 'Комунікації', 'Узгодження з клієнтом', 'Пошкодження'];
+const ROLES = ['Дизайнер', 'Конструктор', 'Складальник', 'Монтажник'];
+const ADMIN = 'Адмін';
+const STATUSES = ['Нова', 'На розборі', 'Розібрано'];
+const USER_ST = ['Активний', 'Очікує', 'Заблокований'];
+
+const P = () => PropertiesService.getScriptProperties();
+const book = () => SpreadsheetApp.openById(P().getProperty('SHEET_ID'));
+const sh = k => book().getSheetByName(SHEETS[k].name);
+function rows(k) {
+  const s = sh(k), n = s.getLastRow();
+  return n < 2 ? [] : s.getRange(2, 1, n - 1, SHEETS[k].head.length).getValues();
+}
+const lines = v => String(v || '').split('\n').map(s => s.trim()).filter(Boolean);
+const h = s => String(s == null ? '' : s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+function clean(v, n) {
+  let s = String(v == null ? '' : v).trim().slice(0, n);
+  if (/^[=+\-@]/.test(s)) s = "'" + s; // щоб текст не став формулою в таблиці
+  return s;
+}
+
+/* ---------- Вхід від мінідодатка ---------- */
+
+function doGet() {
+  return ContentService.createTextOutput('Журнал помилок: API працює.');
+}
+
+function doPost(e) {
+  let out;
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(25000);
+    const b = JSON.parse(e.postData.contents);
+    const me = member(verify(b.initData));
+    out = route(b, me);
+  } catch (err) {
+    out = { error: String(err && err.message || err) };
+  } finally {
+    try { lock.releaseLock(); } catch (x) {}
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Перевірка, що запит справді прийшов із Telegram від цього бота. */
+function verify(initData) {
+  if (!initData) throw new Error('Відкрийте журнал через Telegram-бота.');
+  const f = {};
+  String(initData).split('&').forEach(p => {
+    const i = p.indexOf('=');
+    if (i > 0) f[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1).replace(/\+/g, ' '));
+  });
+  const hash = f.hash;
+  delete f.hash;
+  const dcs = Object.keys(f).sort().map(k => k + '=' + f[k]).join('\n');
+  const bytes = s => Utilities.newBlob(s).getBytes();
+  const secret = Utilities.computeHmacSha256Signature(bytes(P().getProperty('BOT_TOKEN')), bytes('WebAppData'));
+  const hex = Utilities.computeHmacSha256Signature(bytes(dcs), secret).map(x => ('0' + (x & 255).toString(16)).slice(-2)).join('');
+  if (hex !== hash) throw new Error('Підпис Telegram не збігся. Відкрийте журнал через бота.');
+  if (Date.now() / 1000 - Number(f.auth_date) > 2 * 86400) throw new Error('Сесія застаріла: закрийте журнал і відкрийте знову.');
+  return JSON.parse(f.user);
+}
+
+/** Знаходить працівника. Перший, хто відкрив журнал, стає адміністратором. */
+function member(u) {
+  const r = rows('U');
+  const i = r.findIndex(x => String(x[0]) === String(u.id));
+  const name = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || 'Без імені';
+  if (i >= 0) return { id: String(u.id), name: String(r[i][1] || name), role: r[i][3], status: r[i][4] };
+  const first = !r.some(x => x[0] !== '');
+  const rec = [String(u.id), clean(name, 80), clean(u.username || '', 64), first ? ADMIN : '', first ? 'Активний' : 'Очікує', new Date()];
+  sh('U').appendRow(rec);
+  if (!first) notifyAdmins('👤 <b>' + h(name) + '</b>' + (u.username ? ' (@' + h(u.username) + ')' : '') + ' просить доступ до журналу помилок.\nПризначте роль у вкладці «Люди».');
+  return { id: String(u.id), name: name, role: rec[3], status: rec[4] };
+}
+
+function route(b, me) {
+  const pub = { id: me.id, name: me.name, role: me.role, status: me.status };
+  if (me.status !== 'Активний') return { me: pub };
+  const adm = me.role === ADMIN;
+  const need = () => { if (!adm) throw new Error('Доступно лише адміністратору.'); };
+  switch (b.action) {
+    case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [] };
+    case 'add': return add(b, me);
+    case 'update': need(); return update(b);
+    case 'addSol': need(); return addSol(b);
+    case 'setUser': need(); return setUser(b, me);
+  }
+  throw new Error('Невідома дія.');
+}
+
+/* ---------- Дані ---------- */
+
+function errors(adm) {
+  const tz = Session.getScriptTimeZone();
+  return rows('E').filter(x => x[0] !== '').map(x => ({
+    id: +x[0],
+    d: x[1] instanceof Date ? Utilities.formatDate(x[1], tz, 'yyyy-MM-dd') : String(x[1]).slice(0, 10),
+    o: String(x[2]), st: String(x[3]), c: String(x[4]), r: String(x[5]),
+    by: String(x[6]), byId: String(x[7]), tx: String(x[8]),
+    ph: String(x[9]).split(',').filter(Boolean),
+    s: String(x[10] || 'Нова'),
+    cost: adm && x[11] !== '' ? Number(x[11]) : null,
+    cause: String(x[12]), sol: x[13] === '' ? null : +x[13]
+  }));
+}
+
+function sols() {
+  return rows('S').filter(x => x[0] !== '').map(x => ({ id: +x[0], t: String(x[1]), st: String(x[2]), c: String(x[3]), r: String(x[4]), why: String(x[5]), pre: lines(x[6]), fix: lines(x[7]) }));
+}
+
+function users() {
+  return rows('U').filter(x => x[0] !== '').map(x => ({ id: String(x[0]), name: String(x[1]), username: String(x[2]), role: String(x[3]), status: String(x[4]) }));
+}
+
+function nextId(k) {
+  return rows(k).reduce((m, x) => Math.max(m, Number(x[0]) || 0), 0) + 1;
+}
+
+function add(b, me) {
+  const o = clean(b.o, 120), tx = clean(b.tx, 2000);
+  if (!o || !tx || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || ROLES.indexOf(b.r) < 0) throw new Error('Заповніть замовлення, етап, що не так, ділянку й опис.');
+  const ph = (b.photos || []).slice(0, 6).map(savePhoto);
+  const id = nextId('E');
+  sh('E').appendRow([id, new Date(), o, b.st, b.c, b.r, clean(me.name, 80), me.id, tx, ph.join(','), 'Нова', '', '', '', new Date()]);
+  notifyAdmins('🔴 <b>Нова помилка № ' + id + '</b>\n' + h(String(b.o).trim()) + '\n' + h(b.st) + ' · ' + h(b.c) + ' · ' + h(b.r) + '\n\n' + h(String(b.tx).trim().slice(0, 2000)) + '\n\nЗаписав(-ла): ' + h(me.name), ph[0]);
+  return { id: id };
+}
+
+function savePhoto(d, i) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(d || ''));
+  if (!m) throw new Error('Не вдалося прочитати фото.');
+  const blob = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], 'pomylka-' + Date.now() + '-' + i + '.jpg');
+  const f = DriveApp.getFolderById(P().getProperty('PHOTO_FOLDER_ID')).createFile(blob);
+  try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  return f.getId();
+}
+
+function update(b) {
+  const r = rows('E');
+  const i = r.findIndex(x => +x[0] === +b.id);
+  if (i < 0) throw new Error('Помилку не знайдено.');
+  const old = r[i];
+  const cost = b.cost === '' || b.cost == null ? '' : Math.max(0, Math.round(Number(b.cost) || 0));
+  const st = STATUSES.indexOf(b.s) >= 0 ? b.s : old[10];
+  const sol = b.sol ? +b.sol : '';
+  sh('E').getRange(i + 2, 11, 1, 5).setValues([[st, cost, clean(b.cause, 500), sol, new Date()]]);
+  let sent = 0;
+  if (sol && String(sol) !== String(old[13])) sent = lesson(old, sol);
+  return { ok: true, sent: sent };
+}
+
+function addSol(b) {
+  const t = clean(b.t, 200);
+  const pre = (b.pre || []).map(s => clean(s, 300)).filter(Boolean);
+  const fix = (b.fix || []).map(s => clean(s, 300)).filter(Boolean);
+  if (!t || !pre.length || !fix.length || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || ROLES.indexOf(b.r) < 0) throw new Error('Заповніть назву, етап, категорію, ділянку і хоча б по одному пункту.');
+  const id = nextId('S');
+  sh('S').appendRow([id, t, b.st, b.c, b.r, clean(b.why, 500), pre.join('\n'), fix.join('\n')]);
+  return { id: id };
+}
+
+function setUser(b, me) {
+  const r = rows('U');
+  const i = r.findIndex(x => String(x[0]) === String(b.id));
+  if (i < 0) throw new Error('Працівника не знайдено.');
+  const role = ROLES.concat(ADMIN).indexOf(b.role) >= 0 ? b.role : '';
+  const st = USER_ST.indexOf(b.status) >= 0 ? b.status : r[i][4];
+  if (String(b.id) === me.id && (role !== ADMIN || st !== 'Активний')) throw new Error('Не можна забрати права адміністратора в самого себе.');
+  if (st === 'Активний' && !role) throw new Error('Спершу оберіть роль.');
+  sh('U').getRange(i + 2, 4, 1, 2).setValues([[role, st]]);
+  if (st === 'Активний' && r[i][4] !== 'Активний') {
+    send(b.id, '✅ Доступ до журналу помилок відкрито. Ваша роль: <b>' + h(role) + '</b>.\nКнопка «Журнал» — внизу чату.');
+  }
+  return { ok: true };
+}
+
+/* ---------- Telegram ---------- */
+
+function appUrl() {
+  return P().getProperty('WEBAPP_URL') + '?api=' + encodeURIComponent(P().getProperty('API_URL'));
+}
+
+function tg(method, payload, multipart) {
+  const opt = { method: 'post', muteHttpExceptions: true };
+  if (multipart) opt.payload = payload;
+  else { opt.contentType = 'application/json'; opt.payload = JSON.stringify(payload); }
+  try {
+    return JSON.parse(UrlFetchApp.fetch('https://api.telegram.org/bot' + P().getProperty('BOT_TOKEN') + '/' + method, opt).getContentText());
+  } catch (e) { return { ok: false, description: String(e) }; }
+}
+
+const button = () => ({ inline_keyboard: [[{ text: 'Відкрити журнал', web_app: { url: appUrl() } }]] });
+
+function send(chatId, text, photoId) {
+  if (photoId) {
+    let blob = null;
+    try { blob = DriveApp.getFileById(photoId).getBlob(); } catch (e) {}
+    if (blob && text.length <= 1000) {
+      const r = tg('sendPhoto', { chat_id: String(chatId), photo: blob, caption: text, parse_mode: 'HTML', reply_markup: JSON.stringify(button()) }, true);
+      if (r && r.ok) return true;
+    }
+  }
+  const r = tg('sendMessage', { chat_id: String(chatId), text: text.slice(0, 4000), parse_mode: 'HTML', reply_markup: button() });
+  return !!(r && r.ok);
+}
+
+function notifyAdmins(text, photoId) {
+  rows('U').filter(x => x[3] === ADMIN && x[4] === 'Активний').forEach(x => send(x[0], text, photoId));
+}
+
+/** Пояснення автору помилки і всім людям цієї ділянки. */
+function lesson(err, solId) {
+  const s = sols().find(x => x.id === +solId);
+  if (!s) return 0;
+  const text = '📘 <b>Розбір помилки № ' + err[0] + '</b> (' + h(err[2]) + ')\n\n<b>' + h(s.t) + '</b>\n' +
+    (s.why ? '\nЧому стається: ' + h(s.why) + '\n' : '') +
+    '\n<b>Як уникнути:</b>\n' + s.pre.map(x => '• ' + h(x)).join('\n') +
+    '\n\n<b>Якщо вже сталося:</b>\n' + s.fix.map((x, i) => (i + 1) + '. ' + h(x)).join('\n');
+  const to = {};
+  to[String(err[7])] = 1;
+  rows('U').filter(x => x[3] === err[5] && x[4] === 'Активний').forEach(x => { to[String(x[0])] = 1; });
+  return Object.keys(to).filter(id => send(id, text)).length;
+}
+
+/* ---------- Розклад ---------- */
+
+function weeklyReport() {
+  const since = Date.now() - 7 * 86400000;
+  const all = rows('E');
+  const w = all.filter(x => x[1] instanceof Date && x[1].getTime() >= since);
+  const cost = w.reduce((a, x) => a + (Number(x[11]) || 0), 0);
+  const by = {};
+  w.forEach(x => { by[x[3]] = (by[x[3]] || 0) + 1; });
+  const wait = all.filter(x => x[10] !== 'Розібрано').length;
+  const text = '📊 <b>Помилки за тиждень</b>\n\nЗаписано: <b>' + w.length + '</b>\nВтрати (заповнені): <b>' + cost.toLocaleString('uk-UA') + ' грн</b>\nЧекають розбору: <b>' + wait + '</b>' +
+    (w.length ? '\n\nЗа етапами:\n' + Object.keys(by).sort((a, b) => by[b] - by[a]).map(k => '• ' + h(k) + ': ' + by[k]).join('\n') : '');
+  notifyAdmins(text);
+}
+
+function backup() {
+  const tz = Session.getScriptTimeZone();
+  DriveApp.getFileById(P().getProperty('SHEET_ID'))
+    .makeCopy('Журнал помилок — копія ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), DriveApp.getFolderById(P().getProperty('BACKUP_FOLDER_ID')));
+}
+
+/* ---------- Встановлення: запустити один раз із редактора ---------- */
+
+function setup() {
+  const p = P();
+  ['BOT_TOKEN', 'WEBAPP_URL', 'API_URL'].forEach(k => { if (!p.getProperty(k)) throw new Error('Додайте властивість скрипта ' + k); });
+  const ss = SpreadsheetApp.getActive();
+  p.setProperty('SHEET_ID', ss.getId());
+
+  Object.keys(SHEETS).forEach(k => {
+    const d = SHEETS[k];
+    let s = ss.getSheetByName(d.name) || ss.insertSheet(d.name);
+    if (s.getLastRow() === 0) {
+      s.appendRow(d.head);
+      s.setFrozenRows(1);
+      s.getRange(1, 1, 1, d.head.length).setFontWeight('bold').setBackground('#4a3326').setFontColor('#ffffff');
+    }
+  });
+  sh('U').getRange('A:A').setNumberFormat('@');
+  if (!rows('S').some(x => x[0] !== '')) {
+    SEED.forEach((s, i) => sh('S').appendRow([i + 1, s.t, s.st, s.c, s.r, s.why, s.pre.join('\n'), s.fix.join('\n')]));
+  }
+
+  const folder = (key, name) => {
+    let id = p.getProperty(key);
+    try { if (id) DriveApp.getFolderById(id); } catch (e) { id = null; }
+    if (!id) { id = DriveApp.createFolder(name).getId(); p.setProperty(key, id); }
+  };
+  folder('PHOTO_FOLDER_ID', 'Журнал помилок — фото');
+  folder('BACKUP_FOLDER_ID', 'Журнал помилок — копії');
+
+  const menu = tg('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Журнал', web_app: { url: appUrl() } } });
+  tg('setMyDescription', { description: 'Журнал помилок «Меблевої Хати». Натисніть «Журнал» унизу, щоб записати помилку або знайти рішення.' });
+
+  ScriptApp.getProjectTriggers().forEach(t => { if (['weeklyReport', 'backup'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('weeklyReport').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(9).create();
+  ScriptApp.newTrigger('backup').timeBased().onMonthDay(1).atHour(6).create();
+
+  Logger.log('Готово. Кнопка меню в боті: ' + (menu && menu.ok ? 'встановлена' : 'ПОМИЛКА — перевірте BOT_TOKEN і WEBAPP_URL: ' + JSON.stringify(menu)));
+}
+
+/* ---------- Стартова база рішень ---------- */
+
+const SEED = [
+  { t: 'Не врахований плінтус або завал стіни при замірі', st: 'Замір', c: 'Розміри', r: 'Дизайнер', why: 'Міряють на одній висоті й не фотографують низ стіни.', pre: ['Міряти ширину на трьох висотах: 10 см, 100 см, під стелею', 'Фотографувати плінтус і кути, записувати його висоту', 'Перевіряти кути косинцем або лазером'], fix: ['Не різати новий корпус: спершу спитати конструктора', 'Закрити щілину добірною планкою або фальшпанеллю в колір', 'Записати розміри планки в замовлення, щоб врахувати її в рахунку'] },
+  { t: 'Кромка не з того боку деталі', st: 'Конструювання', c: 'Кромка', r: 'Конструктор', why: 'У Базисі не перевірена карта кромкування перед відправкою на розкрій.', pre: ['Перед відправкою відкривати карту кромкування в Базисі і звіряти видимі торці', 'На деталях з однаковими розмірами ставити стрілку «лице»'], fix: ['Якщо потрібний торець чистий, докромкувати на R-18', 'Якщо кромка стоїть на торці, що має бути в стіні, залишити як є', 'Якщо деталь видима і псує вигляд, перерізати й записати витрату матеріалу'] },
+  { t: 'Присадка під петлю з неправильним відступом', st: 'Конструювання', c: 'Присадка', r: 'Конструктор', why: 'У проєкті стоїть інший тип петлі або накладки, ніж той, що є на складі.', pre: ['Тип петлі й накладку вибирати з бази фурнітури, а не вручну', 'Перед відправкою звіряти присадку з фурнітурою на складі'], fix: ['Перенести отвори за шаблоном', 'Старі отвори закрити заглушками в колір', 'Якщо отвір на видимому боці, переробити фасад'] },
+  { t: 'Сколи ДСП на краю після розкрою', st: 'Розкрій', c: 'Пошкодження', r: 'Складальник', why: 'Тупа пила або збитий підрізний диск.', pre: ['Перевіряти підрізну пилу на початку зміни на обрізку', 'Вести журнал заточки дисків'], fix: ['Скол до 1 мм під кромкою можна залишити', 'Скол на видимому краю без кромки: перерізати деталь'] },
+  { t: 'Кромка відклеюється на торці', st: 'Крайкування', c: 'Кромка', r: 'Складальник', why: 'Холодні деталі, пил на торці або низька температура клею.', pre: ['Деталі з холодного складу витримати в цеху 2–3 години', 'Чистити торець від пилу перед подачею', 'Перевіряти температуру клею на початку зміни'], fix: ['Зняти кромку повністю й переклеїти', 'Не підклеювати «моментом»: через місяць відійде знову'] },
+  { t: 'Колір фасадів не той, що погоджений', st: 'Дизайн-проєкт', c: 'Матеріал / колір', r: 'Дизайнер', why: 'Колір погоджували за фото на екрані, у бланку не записано код декору.', pre: ['Показувати клієнту фізичний зразок', 'Записувати код декору й постачальника в бланк замовлення', 'Брати підпис клієнта під кольорами'], fix: ['Звірити бланк із тим, що замовлено', 'Якщо помилились ми, переробити за наш рахунок і повідомити клієнта першими', 'Якщо клієнт змінив думку, переробити за окремим рахунком'] },
+  { t: 'Розетка або труба опинилась за корпусом', st: 'Замір', c: 'Комунікації', r: 'Дизайнер', why: 'Комунікації не нанесені на креслення заміру.', pre: ['На замірі фотографувати кожну стіну і відмічати розетки, труби, вентиляцію', 'Ставити розміри від підлоги та кута'], fix: ['Вирізати отвір у задній стінці коронкою на місці', 'Захистити край отвору заглушкою або кромкою', 'Якщо треба переносити розетку, повідомити клієнта й записати в замовлення'] },
+  { t: 'Фасади перекошені після монтажу', st: 'Монтаж', c: 'Фурнітура', r: 'Монтажник', why: 'Корпуси виставлені не в рівень, петлі не відрегульовані.', pre: ['Виставляти корпуси за рівнем до навішування фасадів', 'Регулювати петлі по трьох осях до здачі'], fix: ['Перевірити рівень корпусу ніжками', 'Відрегулювати петлі', 'Сфотографувати рівні зазори для звіту'] },
+  { t: 'Клієнт змінив побажання усно, а в роботу пішла стара версія', st: 'Дизайн-проєкт', c: 'Узгодження з клієнтом', r: 'Дизайнер', why: 'Зміни не зафіксовані письмово.', pre: ['Будь-яку зміну підтверджувати повідомленням клієнту з новою версією', 'Номер версії проєкту писати в назві файлу'], fix: ['Знайти останнє письмове погодження', 'Узгодити з клієнтом, хто платить за переробку'] }
+];
