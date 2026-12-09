@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Журнал помилок</title>
+<meta name="claude:search" content="Прототип мінідодатка для Telegram: журнал помилок меблевого виробництва. Працівник вносить помилку з фото, етапом і категорією, переглядає журнал усіх помилок і базу рішень, адміністратор додає вартість, причину та рішення й бачить огляд витрат. Мобільний інтерфейс з нижньою навігацією, схожий на застосунок.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday work tool for a furniture workshop crew, calm and quick to use with one thumb
+   IDEA the workshop defect tag: a card tied to a part, marked in carpenter's red pencil
+   PICTURE the app itself: tabs with the form, journal cards, solutions and the cost overview
+   COLOUR white ground, walnut header band, red pencil accent for errors, green for solved
+   TYPE Unbounded 700 for titles and figures + Inter for text
+   LAYOUT one phone-width column centred on wide screens; bottom tab bar; sheets slide up */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121110);--pane:light-dark(#f5f3f0,#1d1b19);--ink:light-dark(#191614,#f1ede8);--mute:light-dark(#6b625b,#a69d95);--line:light-dark(#e4dfd9,#34302c);--wal:light-dark(#4a3326,#2a1d15);--wal2:light-dark(#6d4c39,#4a3326);--red:light-dark(#c8322a,#ff6a5e);--redbg:light-dark(#fbe9e7,#3a1d1a);--grn:light-dark(#1f7a4d,#5fd39a);--grnbg:light-dark(#e3f4ea,#16301f);--amb:light-dark(#9a6400,#f2b84b);--ambbg:light-dark(#fbf0d9,#33280f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--pane);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.app{max-width:520px;margin:0 auto;min-height:100%;background:var(--bg);display:flex;flex-direction:column;box-shadow:0 0 0 1px var(--line)}
+header{background:var(--wal);color:#fff;padding:14px 16px 16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;opacity:.9}
+.top select{font:inherit;font-size:14px;background:var(--wal2);color:#fff;border:1px solid #ffffff40;border-radius:8px;padding:6px 8px;min-height:36px}
+h1{font:700 26px/1.1 Unbounded,sans-serif;letter-spacing:-.02em;margin:12px 0 4px}
+.sub{font-size:14px;opacity:.8;margin:0}
+main{flex:1;padding:16px 16px 96px}
+h2{font:700 19px/1.2 Unbounded,sans-serif;margin:4px 0 12px;letter-spacing:-.01em}
+label.l{display:block;font-weight:600;font-size:14px;margin:16px 0 6px}
+input[type=text],input[type=number],input[type=search],textarea,select.f{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px}
+textarea{min-height:96px;resize:vertical}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--red) 55%,transparent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:9px 14px;min-height:40px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scrollx{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.scrollx .chip{flex:none}
+.btn{font:600 16px Inter,sans-serif;border:0;border-radius:12px;padding:14px 18px;min-height:50px;cursor:pointer;background:var(--red);color:#fff;width:100%}
+.btn.sec{background:var(--pane);color:var(--ink);border:1px solid var(--line)}
+.btn:active{transform:translateY(1px)}
+.photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.photos img,.ph{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.ph{display:grid;place-items:center;background:var(--pane);color:var(--mute)}
+.add{display:grid;place-items:center;width:72px;height:72px;border:1.5px dashed var(--mute);border-radius:10px;color:var(--mute);cursor:pointer;font-size:28px}
+.add input{display:none}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.card{position:relative;border:1px solid var(--line);border-radius:14px;padding:14px 14px 14px 18px;margin-bottom:10px;background:var(--bg);cursor:pointer;overflow:hidden}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--red)}
+.card.ok::before{background:var(--grn)}
+.card.rev::before{background:var(--amb)}
+.card:hover{border-color:var(--mute)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.no{font:700 15px Unbounded,sans-serif}
+.meta{font-size:13px;color:var(--mute)}
+.desc{margin:6px 0 8px;font-size:15px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:12.5px;padding:3px 9px;border-radius:999px;background:var(--pane);color:var(--ink);white-space:nowrap}
+.st{font-size:12.5px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.st.new{background:var(--redbg);color:var(--red)}
+.st.rev{background:var(--ambbg);color:var(--amb)}
+.st.ok{background:var(--grnbg);color:var(--grn)}
+.sol{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.sol h3{font-size:16px;margin:0 0 4px;line-height:1.3}
+.sol h4{font-size:13px;margin:12px 0 4px;color:var(--mute);font-weight:600}
+.sol ol{margin:0;padding-left:20px;font-size:15px}
+.sol li{margin:2px 0}
+.rep{font-size:13px;color:var(--red);font-weight:600;white-space:nowrap}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:18px}
+.kpi{background:var(--pane);border-radius:12px;padding:12px}
+.kpi b{display:block;font:700 clamp(18px,5vw,24px)/1.1 Unbounded,sans-serif;white-space:nowrap}
+.kpi span{font-size:12.5px;color:var(--mute)}
+.bars{margin-bottom:22px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;margin:7px 0}
+.bar i{display:block;height:14px;border-radius:4px;background:var(--red)}
+.bar.alt i{background:var(--wal2)}
+.bar em{font-style:normal;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+nav button{font:600 12.5px Inter,sans-serif;background:none;border:0;color:var(--mute);padding:10px 4px 12px;min-height:58px;cursor:pointer;display:grid;justify-items:center;gap:3px}
+nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-current=page]{color:var(--red)}
+.sheet{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;justify-content:center;z-index:5}
+.sheet.on{display:flex}
+.sheet>div{background:var(--bg);width:100%;max-width:520px;max-height:90%;overflow-y:auto;border-radius:18px 18px 0 0;padding:18px 16px 24px;animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.sheet>div{animation:none}}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:-6px auto 12px}
+.box{background:var(--pane);border-radius:12px;padding:12px;margin-top:12px;font-size:15px}
+.adm{border:1.5px solid var(--amb);border-radius:14px;padding:4px 14px 14px;margin-top:16px}
+.adm>p{font-size:13px;color:var(--amb);font-weight:600;margin:10px 0 0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);width:calc(100% - 32px);max-width:488px;background:var(--ink);color:var(--bg);border-radius:14px;padding:14px;font-size:15px;display:none;z-index:6}
+.toast.on{display:block}
+.empty{text-align:center;color:var(--mute);padding:30px 10px}
+.note{font-size:13px;color:var(--mute);text-align:center;margin:18px 0 0}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+ <div class="top"><span>Меблева Хата · мінідодаток</span>
+  <select id="who" aria-label="Переглянути як"></select></div>
+ <h1 id="ttl">Нова помилка</h1>
+ <p class="sub" id="subt">Записати займає хвилину</p>
+</header>
+<main id="main"></main>
+<nav id="nav"></nav>
+</div>
+<div class="sheet" id="sheet"><div id="sheetIn"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+const STAGES=['Замір','Дизайн-проєкт','Конструювання','Розкрій','Крайкування','Збірка','Монтаж'];
+const ROLE_OF={'Замір':'Дизайнер','Дизайн-проєкт':'Дизайнер','Конструювання':'Конструктор','Розкрій':'Складальник','Крайкування':'Складальник','Збірка':'Складальник','Монтаж':'Монтажник'};
+const ROLES=['Дизайнер','Конструктор','Складальник','Монтажник'];
+const CATS=['Розміри','Матеріал / колір','Фурнітура','Присадка','Кромка','Комунікації','Узгодження з клієнтом','Пошкодження'];
+const STATUS={new:'Нова',rev:'На розборі',ok:'Розібрано'};
+const USERS=[{n:'Олег',r:'Монтажник'},{n:'Василь',r:'Складальник'},{n:'Ірина',r:'Конструктор'},{n:'Марта',r:'Дизайнер'},{n:'Адміністратор',r:'Адмін'}];
+const SOLS0=[
+{id:1,t:'Не врахований плінтус або завал стіни при замірі',st:'Замір',c:'Розміри',r:'Дизайнер',why:'Міряють на одній висоті й не фотографують низ стіни.',pre:['Міряти ширину на трьох висотах: 10 см, 100 см, під стелею','Фотографувати плінтус і кути, записувати його висоту','Перевіряти кути косинцем або лазером'],fix:['Не різати новий корпус: спершу спитати конструктора','Закрити щілину добірною планкою або фальшпанеллю в колір','Записати розміри планки в замовлення, щоб врахувати її в рахунку']},
+{id:2,t:'Кромка не з того боку деталі',st:'Конструювання',c:'Кромка',r:'Конструктор',why:'У Базисі не перевірена карта кромкування перед відправкою на розкрій.',pre:['Перед відправкою відкривати карту кромкування в Базисі і звіряти видимі торці','На деталях з однаковими розмірами ставити стрілку «лице»'],fix:['Якщо потрібний торець чистий, докромкувати на R-18','Якщо кромка стоїть на торці, що має бути в стіні, залишити як є','Якщо деталь видима і псує вигляд, перерізати й записати витрату матеріалу']},
+{id:3,t:'Присадка під петлю з неправильним відступом',st:'Конструювання',c:'Присадка',r:'Конструктор',why:'У проєкті стоїть інший тип петлі або накладки, ніж той, що є на складі.',pre:['Тип петлі й накладку вибирати з бази фурнітури, а не вручну','Перед відправкою звіряти присадку з фурнітурою на складі'],fix:['Перенести отвори за шаблоном','Старі отвори закрити заглушками в колір','Якщо отвір на видимому боці, переробити фасад']},
+{id:4,t:'Сколи ДСП на краю після розкрою',st:'Розкрій',c:'Пошкодження',r:'Складальник',why:'Тупа пила або збитий підрізний диск.',pre:['Перевіряти підрізну пилу на початку зміни на обрізку','Вести журнал заточки дисків'],fix:['Скол до 1 мм під кромкою можна залишити','Скол на видимому краю без кромки: перерізати деталь']},
+{id:5,t:'Кромка відклеюється на торці',st:'Крайкування',c:'Кромка',r:'Складальник',why:'Холодні деталі, пил на торці або низька температура клею.',pre:['Деталі з холодного складу витримати в цеху 2–3 години','Чистити торець від пилу перед подачею','Перевіряти температуру клею на початку зміни'],fix:['Зняти кромку повністю й переклеїти','Не підклеювати «моментом»: через місяць відійде знову']},
+{id:6,t:'Колір фасадів не той, що погоджений',st:'Дизайн-проєкт',c:'Матеріал / колір',r:'Дизайнер',why:'Колір погоджували за фото на екрані, у бланку не записано код декору.',pre:['Показувати клієнту фізичний зразок','Записувати код декору й постачальника в бланк замовлення','Брати підпис клієнта під кольорами'],fix:['Звірити бланк із тим, що замовлено','Якщо помилились ми, переробити за наш рахунок і повідомити клієнта першими','Якщо клієнт змінив думку, переробити за окремим рахунком']},
+{id:7,t:'Розетка або труба опинилась за корпусом',st:'Замір',c:'Комунікації',r:'Дизайнер',why:'Комунікації не нанесені на креслення заміру.',pre:['На замірі фотографувати кожну стіну і відмічати розетки, труби, вентиляцію','Ставити розміри від підлоги та кута'],fix:['Вирізати отвір у задній стінці коронкою на місці','Захистити край отвору заглушкою або кромкою','Якщо треба переносити розетку, повідомити клієнта й записати в замовлення']},
+{id:8,t:'Фасади перекошені після монтажу',st:'Монтаж',c:'Фурнітура',r:'Монтажник',why:'Корпуси виставлені не в рівень, петлі не відрегульовані.',pre:['Виставляти корпуси за рівнем до навішування фасадів','Регулювати петлі по трьох осях до здачі'],fix:['Перевірити рівень корпусу ніжками','Відрегулювати петлі','Сфотографувати рівні зазори для звіту']},
+{id:9,t:'Клієнт змінив побажання усно, а в роботу пішла стара версія',st:'Дизайн-проєкт',c:'Узгодження з клієнтом',r:'Дизайнер',why:'Зміни не зафіксовані письмово.',pre:['Будь-яку зміну підтверджувати повідомленням клієнту з новою версією','Номер версії проєкту писати в назві файлу'],fix:['Знайти останнє письмове погодження','Узгодити з клієнтом, хто платить за переробку']}];
+const ERR0=[
+{id:48,d:'2026-12-08',o:'№ 1187 · Кухня, Ковальчук',st:'Монтаж',c:'Комунікації',r:'Дизайнер',by:'Олег',tx:'Розетка під мийкою опинилась за задньою стінкою нижньої тумби. Вирізали отвір коронкою на місці.',ph:2,s:'new',cost:null,sol:7,cause:''},
+{id:47,d:'2026-12-06',o:'№ 1183 · Шафа-купе, Петрів',st:'Крайкування',c:'Кромка',r:'Складальник',by:'Василь',tx:'На двох полицях відійшла кромка 2 мм на передньому торці. Деталі лежали на холодному складі.',ph:1,s:'rev',cost:350,sol:5,cause:'Холодні деталі зі складу'},
+{id:46,d:'2026-12-04',o:'№ 1180 · Кухня, Савчук',st:'Конструювання',c:'Присадка',r:'Конструктор',by:'Василь',tx:'Отвори під петлі на фасадах зміщені на 3 мм. У проєкті стояла петля з іншою накладкою.',ph:3,s:'ok',cost:1200,sol:3,cause:'Петля вибрана вручну, не з бази'},
+{id:45,d:'2026-12-02',o:'№ 1176 · Передпокій, Гнатюк',st:'Замір',c:'Розміри',r:'Дизайнер',by:'Олег',tx:'Шафа не стала впритул: не врахували плінтус 8 см. Щілина зверху 15 мм.',ph:2,s:'ok',cost:2400,sol:1,cause:'Не виміряли низ стіни'},
+{id:44,d:'2026-11-28',o:'№ 1172 · Кухня, Мельник',st:'Дизайн-проєкт',c:'Матеріал / колір',r:'Дизайнер',by:'Олег',tx:'Клієнтка каже, що фасади темніші, ніж погоджували. У бланку немає коду декору.',ph:2,s:'rev',cost:6800,sol:6,cause:'Погоджено за фото на екрані'},
+{id:43,d:'2026-11-25',o:'№ 1170 · Комод, Бойко',st:'Розкрій',c:'Пошкодження',r:'Складальник',by:'Василь',tx:'Сколи на нижньому краю боковини, видно після складання.',ph:1,s:'ok',cost:520,sol:4,cause:'Підрізна пила не виставлена'},
+{id:42,d:'2026-11-21',o:'№ 1166 · Кухня, Ткачук',st:'Монтаж',c:'Фурнітура',r:'Монтажник',by:'Олег',tx:'Після здачі клієнт надіслав фото: верхні фасади з різними зазорами. Повторний виїзд.',ph:1,s:'ok',cost:900,sol:8,cause:'Не відрегульовані петлі'},
+{id:41,d:'2026-11-18',o:'№ 1161 · Шафа, Лисак',st:'Конструювання',c:'Кромка',r:'Конструктор',by:'Василь',tx:'Кромка на задньому торці замість переднього на трьох полицях.',ph:2,s:'ok',cost:780,sol:2,cause:'Не перевірена карта кромкування'},
+{id:40,d:'2026-11-14',o:'№ 1158 · Кухня, Олійник',st:'Замір',c:'Розміри',r:'Дизайнер',by:'Олег',tx:'Пенал не став у нішу: стіна завалена на 12 мм під стелею.',ph:2,s:'ok',cost:1600,sol:1,cause:'Міряли лише на одній висоті'},
+{id:39,d:'2026-11-12',o:'№ 1155 · Тумба ТВ, Кравець',st:'Крайкування',c:'Кромка',r:'Складальник',by:'Василь',tx:'Кромка відійшла на фасаді тумби через тиждень після монтажу. Рекламація.',ph:1,s:'ok',cost:640,sol:5,cause:'Пил на торці'}];
+const K='mh-errors-v1';
+let db;
+try{db=JSON.parse(localStorage.getItem(K))}catch(e){}
+if(!db||!db.errs)db={errs:ERR0,sols:SOLS0};
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(db))}catch(e){}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>n==null?'—':n.toLocaleString('uk-UA')+' грн';
+const fdate=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('uk-UA',{day:'numeric',month:'long'})};
+const today=()=>{const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
+const $=id=>document.getElementById(id);
+let me=USERS[0],tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[]};
+const isAdm=()=>me.r==='Адмін';
+const IC={new:'<path d="M12 5v14M5 12h14"/>',log:'<path d="M4 6h16M4 12h16M4 18h10"/>',sol:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',sum:'<path d="M5 20V10M12 20V4M19 20v-7"/>'};
+const TABS=()=>[['new','Нова'],['log','Журнал'],['sol','Рішення'],...(isAdm()?[['sum','Огляд']]:[])];
+const HEAD={new:['Нова помилка','Записати займає хвилину'],log:['Журнал помилок','Усі помилки команди'],sol:['Рішення','Як уникнути і що робити'],sum:['Огляд','Скільки коштують помилки']};
+$('who').innerHTML=USERS.map((u,i)=>`<option value="${i}">${esc(u.r==='Адмін'?u.n:u.n+' · '+u.r.toLowerCase())}</option>`).join('');
+$('who').onchange=e=>{me=USERS[+e.target.value];if(tab==='sum'&&!isAdm())tab='new';render()};
+const chips=(arr,cur,attr)=>arr.map(x=>`<button type="button" class="chip" data-${attr}="${esc(x)}" aria-pressed="${x===cur}">${esc(x)}</button>`).join('');
+const solOf=id=>db.sols.find(s=>s.id===id);
+const reps=id=>db.errs.filter(e=>e.sol===id).length;
+function card(e){
+ const cls=e.s==='ok'?'ok':e.s==='rev'?'rev':'';
+ return `<div class="card ${cls}" data-err="${e.id}" tabindex="0" role="button"><div class="row"><span class="no">№ ${e.id}</span><span class="st ${e.s}">${STATUS[e.s]}</span></div>
+ <div class="meta">${fdate(e.d)} · ${esc(e.o)}</div><p class="desc">${esc(e.tx)}</p>
+ <div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span>${e.ph?`<span class="tag">Фото: ${e.ph}</span>`:''}${isAdm()?`<span class="tag"><b>${money(e.cost)}</b></span>`:''}</div></div>`}
+function solCard(s){
+ const n=reps(s.id);
+ return `<div class="sol"><div class="row"><h3>${esc(s.t)}</h3>${n?`<span class="rep">${n}×</span>`:''}</div>
+ <div class="meta">${esc(s.st)} · ${esc(s.c)} · ${esc(s.r)}</div>
+ <h4>Чому стається</h4><div>${esc(s.why)}</div>
+ <h4>Як уникнути</h4><ol>${s.pre.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
+ <h4>Якщо вже сталося</h4><ol>${s.fix.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></div>`}
+const V={
+new:()=>`<form id="fm">
+ <label class="l" for="o">Замовлення</label><input type="text" id="o" placeholder="№ або прізвище клієнта" value="${esc(draft.o||'')}">
+ <label class="l">Етап, де допустили помилку</label><div class="chips">${chips(STAGES,draft.st,'st')}</div>
+ <label class="l">Що не так</label><div class="chips">${chips(CATS,draft.c,'c')}</div>
+ <label class="l" for="r">Чия ділянка</label><select class="f" id="r">${ROLES.map(r=>`<option ${r===(draft.r||ROLE_OF[draft.st])?'selected':''}>${r}</option>`).join('')}</select>
+ <p class="hint">Підставляється за етапом. Це не пошук винних, а адреса, куди піде пояснення.</p>
+ <label class="l" for="tx">Опис</label><textarea id="tx" placeholder="Що побачили і що вже зробили на місці">${esc(draft.tx||'')}</textarea>
+ <label class="l">Фото</label><div class="photos">${draft.ph.map(u=>`<img src="${u}" alt="Фото помилки">`).join('')}<label class="add" aria-label="Додати фото">+<input type="file" id="ph" accept="image/*" multiple></label></div>
+ <p class="hint">У Telegram тут відкриється камера телефона.</p>
+ <div style="margin-top:22px"><button class="btn" type="submit">Записати помилку</button></div></form>`,
+log:()=>{const list=db.errs.filter(e=>(fRole==='Усі'||e.r===fRole)&&(!q||(e.tx+e.o+e.c).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.id-a.id);
+ return `<input type="search" id="q" placeholder="Пошук: замовлення, опис" value="${esc(q)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі','Мої',...ROLES],fRole,'fr')}</div>
+ ${fRole==='Мої'?db.errs.filter(e=>e.r===me.r||e.by===me.n).sort((a,b)=>b.id-a.id).map(card).join('')||'<p class="empty">Поки нічого</p>':list.map(card).join('')||'<p class="empty">Нічого не знайдено</p>'}`},
+sol:()=>{const l=db.sols.filter(s=>(fSol==='Усі'||s.r===fSol)&&(!qs||(s.t+s.c+s.why).toLowerCase().includes(qs.toLowerCase()))).sort((a,b)=>reps(b.id)-reps(a.id));
+ return `<input type="search" id="qs" placeholder="Пошук: кромка, плінтус, петля" value="${esc(qs)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі',...ROLES],fSol,'fs')}</div>${l.map(solCard).join('')||'<p class="empty">Нічого не знайдено</p>'}`},
+sum:()=>{const m=db.errs.filter(e=>e.d>='2026-11-09');const tot=m.reduce((a,e)=>a+(e.cost||0),0);const done=m.filter(e=>e.s==='ok').length;
+ const grp=(key,arr)=>{const r=arr.map(k=>[k,m.filter(e=>e[key]===k).reduce((a,e)=>a+(e.cost||0),0),m.filter(e=>e[key]===k).length]).filter(x=>x[2]);const mx=Math.max(1,...r.map(x=>x[1]));return r.sort((a,b)=>b[1]-a[1]).map(x=>`<div class="bar ${key==='r'?'alt':''}"><span>${esc(x[0])}</span><i style="width:${Math.max(2,x[1]/mx*100)}%"></i><em>${money(x[1])}</em></div>`).join('')};
+ const top=db.sols.map(s=>[s,reps(s.id)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).slice(0,5);
+ const wait=db.errs.filter(e=>e.s!=='ok').length;
+ return `<div class="kpis"><div class="kpi"><b>${m.length}</b><span>помилок за 30 днів</span></div><div class="kpi"><b>${(tot/1000).toLocaleString('uk-UA',{maximumFractionDigits:1})} тис.</b><span>грн втрат</span></div><div class="kpi"><b>${Math.round(done/Math.max(1,m.length)*100)}%</b><span>розібрано</span></div></div>
+ ${wait?`<div class="box" style="margin:0 0 18px"><b>${wait} чекають розбору.</b> Відкрийте в журналі, додайте вартість і рішення.</div>`:''}
+ <h2>Втрати за етапами</h2><div class="bars">${grp('st',STAGES)}</div>
+ <h2>Втрати за ділянками</h2><div class="bars">${grp('r',ROLES)}</div>
+ <h2>Що повторюється</h2>${top.map(([s,n])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(s.t)}</span><span class="rep">${n}×</span></div>`).join('')}`}
+};
+function render(){
+ $('ttl').textContent=HEAD[tab][0];$('subt').textContent=HEAD[tab][1];
+ $('nav').innerHTML=TABS().map(([k,n])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}><svg viewBox="0 0 24 24">${IC[k]}</svg>${n}</button>`).join('');
+ $('main').innerHTML=V[tab]()+'<p class="note">Прототип: дані зразкові й зберігаються лише в цьому браузері.</p>';
+ const qi=$('q'),qsi=$('qs');
+ if(qi)qi.oninput=e=>{q=e.target.value;render();const n=$('q');n.focus();n.setSelectionRange(q.length,q.length)};
+ if(qsi)qsi.oninput=e=>{qs=e.target.value;render();const n=$('qs');n.focus();n.setSelectionRange(qs.length,qs.length)};
+ const fm=$('fm');if(fm){
+  const keep=()=>{draft.o=$('o').value;draft.tx=$('tx').value;draft.r=$('r').value};
+  fm.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{keep();draft.st=b.dataset.st;draft.r=ROLE_OF[draft.st];render()});
+  fm.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{keep();draft.c=b.dataset.c;render()});
+  $('ph').onchange=e=>{keep();[...e.target.files].forEach(f=>draft.ph.push(URL.createObjectURL(f)));render()};
+  fm.onsubmit=ev=>{ev.preventDefault();keep();
+   if(!draft.o.trim()||!draft.st||!draft.c||!draft.tx.trim()){toast('Заповніть замовлення, етап, що не так і опис.');return}
+   const id=Math.max(...db.errs.map(e=>e.id))+1;
+   const match=db.sols.find(s=>s.c===draft.c&&s.st===draft.st)||db.sols.find(s=>s.c===draft.c);
+   db.errs.push({id,d:today(),o:draft.o.trim(),st:draft.st,c:draft.c,r:draft.r||ROLE_OF[draft.st],by:me.n,tx:draft.tx.trim(),ph:draft.ph.length,s:'new',cost:null,sol:null,cause:''});
+   save();draft={st:'',c:'',ph:[]};render();
+   toast(`<b>Записано № ${id}.</b> Адміністратор отримав сповіщення.`+(match?`<br><br>Схожа помилка вже була: «${esc(match.t)}». Що робити: ${esc(match.fix[0])}.`:''));}
+ }
+}
+function openErr(id){
+ const e=db.errs.find(x=>x.id===id);if(!e)return;const s=solOf(e.sol);
+ $('sheetIn').innerHTML=`<div class="grab"></div><div class="row"><h2 style="margin:0">Помилка № ${e.id}</h2><span class="st ${e.s}">${STATUS[e.s]}</span></div>
+ <div class="meta" style="margin-top:4px">${fdate(e.d)} · ${esc(e.o)} · записав ${esc(e.by)}</div>
+ <p class="desc">${esc(e.tx)}</p><div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span></div>
+ <div class="photos">${Array.from({length:e.ph},()=>`<div class="ph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M9 6l1.5-2h3L15 6"/></svg></div>`).join('')}</div>
+ ${e.cause?`<div class="box"><b>Причина:</b> ${esc(e.cause)}</div>`:''}
+ ${s?`<h2 style="margin-top:18px">Що робити</h2>${solCard(s)}`:`<div class="box">Рішення ще не додано. Адміністратор розбере на щотижневій нараді.</div>`}
+ ${isAdm()?`<div class="adm"><p>Лише для адміністратора</p>
+  <div class="two"><div><label class="l" for="ec">Вартість, грн</label><input type="number" id="ec" inputmode="numeric" value="${e.cost??''}" placeholder="0"></div>
+  <div><label class="l" for="es">Статус</label><select class="f" id="es">${Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${k===e.s?'selected':''}>${v}</option>`).join('')}</select></div></div>
+  <label class="l" for="ecs">Справжня причина</label><input type="text" id="ecs" value="${esc(e.cause)}" placeholder="Чому так сталося">
+  <label class="l" for="esl">Рішення з бази</label><select class="f" id="esl"><option value="">— не вибрано —</option>${db.sols.map(x=>`<option value="${x.id}" ${x.id===e.sol?'selected':''}>${esc(x.t)}</option>`).join('')}</select>
+  <p class="hint">Після збереження пояснення піде в Telegram автору і всім людям ділянки «${esc(e.r)}».</p>
+  <div style="margin-top:14px"><button class="btn" id="esv">Зберегти</button></div></div>`:''}
+ <div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`;
+ $('sheet').classList.add('on');
+ $('cls').onclick=close;
+ const sv=$('esv');if(sv)sv.onclick=()=>{const v=$('ec').value;e.cost=v===''?null:Math.max(0,Math.round(+v));e.s=$('es').value;e.cause=$('ecs').value.trim();e.sol=$('esl').value?+$('esl').value:null;save();close();render();toast(`№ ${e.id} збережено. Пояснення надіслано ділянці «${esc(e.r)}».`)};
+}
+function close(){$('sheet').classList.remove('on')}
+let tt;function toast(h){const t=$('toast');t.innerHTML=h;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),6000)}
+$('toast').onclick=()=>$('toast').classList.remove('on');
+$('sheet').onclick=e=>{if(e.target.id==='sheet')close()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close();if(e.key==='Enter'&&e.target.dataset?.err)openErr(+e.target.dataset.err)});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-tab],[data-err],[data-fr],[data-fs]');if(!t)return;
+ if(t.dataset.tab){tab=t.dataset.tab;render();window.scrollTo(0,0)}
+ else if(t.dataset.err)openErr(+t.dataset.err);
+ else if(t.dataset.fr){fRole=t.dataset.fr;render()}
+ else if(t.dataset.fs){fSol=t.dataset.fs;render()}});
+render();
+}
+</script>
+</body>
+</html>
