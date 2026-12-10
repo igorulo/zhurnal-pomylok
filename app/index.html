@@ -233,11 +233,10 @@ sum:()=>{const t=new Date();t.setDate(t.getDate()-30);const from=ymd(t);
  <h2>Втрати за ділянками</h2><div class="bars">${grp('r',ROLES)}</div>
  <h2>Що повторюється</h2>${top.map(([s,n])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(s.t)}</span><span class="rep">${n}×</span></div>`).join('')||'<p class="meta">Поки нічого не повторюється</p>'}`},
 ppl:()=>{const ord={'Очікує':0,'Активний':1,'Заблокований':2};
- return `<p class="hint" style="margin:0 0 12px">Нові працівники відкривають бота й натискають «Журнал». Тут вони з'являються зі статусом «Очікує»: оберіть роль і статус «Активний».</p>
+ return `<p class="hint" style="margin:0 0 12px">Нові працівники відкривають бота й натискають «Журнал». Тут вони з'являються зі статусом «Очікує»: оберіть роль — доступ відкриється одразу. Зміни зберігаються автоматично.</p>
  ${users.slice().sort((a,b)=>ord[a.status]-ord[b.status]).map(u=>`<div class="person"><div class="row"><b>${esc(u.name)}</b><span class="st ${u.status==='Активний'?'ok':u.status==='Очікує'?'rev':'new'}">${esc(u.status)}</span></div>
   ${u.username?`<div class="meta">@${esc(u.username)}</div>`:''}
-  <div class="two"><select class="f" data-ur="${esc(u.id)}" aria-label="Роль">${opts([...ROLES,'Адмін'],u.role,'— роль —')}</select><select class="f" data-us="${esc(u.id)}" aria-label="Статус">${opts(USER_ST,u.status)}</select></div>
-  <button class="linkbtn" data-usave="${esc(u.id)}">Зберегти</button></div>`).join('')}`}
+  <div class="two"><select class="f" data-ur="${esc(u.id)}" aria-label="Роль">${opts([...ROLES,'Адмін'],u.role,'— роль —')}</select><select class="f" data-us="${esc(u.id)}" aria-label="Статус">${opts(USER_ST,u.status)}</select></div></div>`).join('')}`}
 };
 
 function render(){
@@ -320,22 +319,26 @@ function solForm(forErr){
 
 function showBig(id){openSheet(`<img class="big" src="${thumb(id)}" alt="Фото помилки"><div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);$('cls').onclick=close}
 
-async function saveUser(id){
- const role=document.querySelector(`[data-ur="${CSS.escape(id)}"]`).value,status=document.querySelector(`[data-us="${CSS.escape(id)}"]`).value;
- try{await api('setUser',{id,role,status});await refresh();render();toast('Збережено.')}
- catch(x){toast('Не збережено: '+esc(x.message))}}
+async function saveUser(id,changed){
+ const rs=document.querySelector(`[data-ur="${CSS.escape(id)}"]`),ss=document.querySelector(`[data-us="${CSS.escape(id)}"]`);
+ // Обрали роль людині, що чекає, — одразу відкриваємо доступ
+ if(changed==='role'&&rs.value&&ss.value==='Очікує')ss.value='Активний';
+ const role=rs.value,status=ss.value,u=users.find(x=>x.id===id);
+ rs.disabled=ss.disabled=true;
+ try{await api('setUser',{id,role,status});await refresh();render();toast(`Збережено: ${esc(u?u.name:'')} — ${esc(role||'без ролі')}, ${esc(status.toLowerCase())}.`)}
+ catch(x){toast('Не збережено: '+esc(x.message));render()}}
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.ur)saveUser(t.dataset.ur,'role');else if(t.dataset.us)saveUser(t.dataset.us,'status')});
 
 let tt;function toast(h){const t=$('toast');t.innerHTML=h;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),7000)}
 $('toast').onclick=()=>$('toast').classList.remove('on');
 $('sheet').onclick=e=>{if(e.target.id==='sheet')close()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close();if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.err)openErr(+e.target.dataset.err)});
-document.addEventListener('click',e=>{const t=e.target.closest('[data-tab],[data-err],[data-fr],[data-fs],[data-big],[data-usave]');if(!t)return;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-tab],[data-err],[data-fr],[data-fs],[data-big]');if(!t)return;
  if(t.dataset.tab){tab=t.dataset.tab;render();window.scrollTo(0,0);if(tab!=='new'){const at=tab;refresh().then(()=>{if(tab===at&&!$('sheet').classList.contains('on'))render()}).catch(()=>{})}}
  else if(t.dataset.err)openErr(+t.dataset.err);
  else if(t.dataset.fr){fRole=t.dataset.fr;render()}
  else if(t.dataset.fs){fSol=t.dataset.fs;render()}
- else if(t.dataset.big){e.preventDefault();showBig(t.dataset.big)}
- else if(t.dataset.usave)saveUser(t.dataset.usave)});
+ else if(t.dataset.big){e.preventDefault();showBig(t.dataset.big)}});
 load();
 }
 </script>
