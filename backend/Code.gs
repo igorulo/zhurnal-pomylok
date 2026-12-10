@@ -24,6 +24,9 @@ const STAGES = ['Замір', 'Дизайн-проєкт', 'Конструюва
 const CATS = ['Розміри', 'Матеріал / колір', 'Фурнітура', 'Присадка', 'Кромка', 'Комунікації', 'Узгодження з клієнтом', 'Доставка і занос', 'Пошкодження'];
 const ROLES = ['Дизайнер', 'Конструктор', 'Складальник', 'Монтажник'];
 const ADMIN = 'Адмін';
+/** Ролі людини: одна або кілька через кому, напр. «Дизайнер, Конструктор». */
+const rolesOf = v => (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim()).filter(x => ROLES.concat(ADMIN).indexOf(x) >= 0).filter((x, i, a) => a.indexOf(x) === i);
+const hasRole = (v, r) => rolesOf(v).indexOf(r) >= 0;
 const STATUSES = ['Нова', 'На розборі', 'Розібрано'];
 const LOSSES = ['Брак і переробки', 'Перевиробництво', 'Очікування', 'Зайве транспортування', 'Надлишкові запаси', 'Зайві рухи', 'Зайва обробка', 'Невикористані знання людей'];
 const losses = v => (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim()).filter(x => LOSSES.indexOf(x) >= 0).filter((x, i, a) => a.indexOf(x) === i);
@@ -101,7 +104,7 @@ function member(u) {
 function route(b, me) {
   const pub = { id: me.id, name: me.name, role: me.role, status: me.status };
   if (me.status !== 'Активний') return { me: pub };
-  const adm = me.role === ADMIN;
+  const adm = hasRole(me.role, ADMIN);
   const need = () => { if (!adm) throw new Error('Доступно лише адміністратору.'); };
   switch (b.action) {
     case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [] };
@@ -188,13 +191,13 @@ function setUser(b, me) {
   const r = rows('U');
   const i = r.findIndex(x => String(x[0]) === String(b.id));
   if (i < 0) throw new Error('Працівника не знайдено.');
-  const role = ROLES.concat(ADMIN).indexOf(b.role) >= 0 ? b.role : '';
+  const role = rolesOf(b.role).sort((x, y) => ROLES.concat(ADMIN).indexOf(x) - ROLES.concat(ADMIN).indexOf(y)).join(', ');
   const st = USER_ST.indexOf(b.status) >= 0 ? b.status : r[i][4];
-  if (String(b.id) === me.id && (role !== ADMIN || st !== 'Активний')) throw new Error('Не можна забрати права адміністратора в самого себе.');
+  if (String(b.id) === me.id && (!hasRole(role, ADMIN) || st !== 'Активний')) throw new Error('Не можна забрати права адміністратора в самого себе.');
   if (st === 'Активний' && !role) throw new Error('Спершу оберіть роль.');
   sh('U').getRange(i + 2, 4, 1, 2).setValues([[role, st]]);
   if (st === 'Активний' && r[i][4] !== 'Активний') {
-    send(b.id, '✅ Доступ до журналу помилок відкрито. Ваша роль: <b>' + h(role) + '</b>.\nКнопка «Журнал» — внизу чату.');
+    send(b.id, '✅ Доступ до журналу помилок відкрито. ' + (role.indexOf(',') > 0 ? 'Ваші ролі' : 'Ваша роль') + ': <b>' + h(role) + '</b>.\nКнопка «Журнал» — внизу чату.');
   }
   return { ok: true };
 }
@@ -230,7 +233,7 @@ function send(chatId, text, photoId) {
 }
 
 function notifyAdmins(text, photoId) {
-  rows('U').filter(x => x[3] === ADMIN && x[4] === 'Активний').forEach(x => send(x[0], text, photoId));
+  rows('U').filter(x => hasRole(x[3], ADMIN) && x[4] === 'Активний').forEach(x => send(x[0], text, photoId));
 }
 
 /** Пояснення автору помилки і всім людям цієї ділянки. */
@@ -243,7 +246,7 @@ function lesson(err, solId) {
     '\n\n<b>Якщо вже сталося:</b>\n' + s.fix.map((x, i) => (i + 1) + '. ' + h(x)).join('\n');
   const to = {};
   to[String(err[7])] = 1;
-  rows('U').filter(x => x[3] === err[5] && x[4] === 'Активний').forEach(x => { to[String(x[0])] = 1; });
+  rows('U').filter(x => hasRole(x[3], err[5]) && x[4] === 'Активний').forEach(x => { to[String(x[0])] = 1; });
   return Object.keys(to).filter(id => send(id, text)).length;
 }
 

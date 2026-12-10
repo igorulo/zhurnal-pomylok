@@ -161,7 +161,8 @@ try{if(!FIXED_API){if(API)localStorage.setItem('mh-api',API);else API=localStora
 
 let me=null,errs=[],sols=[],users=[];
 let held=null,adLs=[],tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[],ls:[]},busy=false;
-const isAdm=()=>me&&me.role==='Адмін';
+const rolesOf=v=>String(v||'').split(',').map(x=>x.trim()).filter(Boolean);
+const isAdm=()=>!!me&&rolesOf(me.role).includes('Адмін');
 
 if(tg){tg.ready();tg.expand();
  const th=()=>{document.documentElement.dataset.theme=tg.colorScheme==='dark'?'dark':'light'};th();tg.onEvent('themeChanged',th);
@@ -180,7 +181,7 @@ async function load(){
  if(!tg||!tg.initData){$('subt').textContent='';screen('Відкрийте через Telegram','Журнал працює всередині Telegram: відкрийте бота «Меблевої Хати» і натисніть кнопку «Журнал» унизу чату.');return}
  if(!API){screen('Не вказано адресу сервера','Попросіть адміністратора перевірити налаштування бота (API_URL).');return}
  try{const j=await api('init');me=j.me;
-  $('who').innerHTML=`<b>${esc(me.name)}</b>${me.role?' · '+esc(me.role==='Адмін'?'адмін':me.role.toLowerCase()):''}`;
+  setWho();
   if(me.status!=='Активний'){$('ttl').textContent='Журнал помилок';$('subt').textContent='';
    screen(me.status==='Заблокований'?'Доступ закрито':'Заявку надіслано',me.status==='Заблокований'?'Зверніться до адміністратора.':'Адміністратор отримав сповіщення. Коли він призначить вам роль, бот напише в цей чат.');return}
   errs=j.errors||[];sols=j.sols||[];users=j.users||[];
@@ -193,7 +194,8 @@ function diag(e){const m=(API||'').match(/\/macros\/s\/([^/]+)\/(\w+)/);
  const b=document.createElement('button');b.className='btn sec';b.style.marginTop='12px';b.textContent='Відкрити сервер у браузері';
  b.onclick=()=>{try{tg.openLink(API)}catch(x){location.href=API}};
  const sc=document.querySelector('.screen');if(sc){sc.appendChild(d);sc.appendChild(b)}}
-async function refresh(){const j=await api('init');errs=j.errors||[];sols=j.sols||[];users=j.users||[]}
+function setWho(){$('who').innerHTML=`<b>${esc(me.name)}</b>${me.role?' · '+esc(rolesOf(me.role).map(r=>r==='Адмін'?'адмін':r.toLowerCase()).join(', ')):''}`}
+async function refresh(){const j=await api('init');if(j.me){me=j.me;setWho()}errs=j.errors||[];sols=j.sols||[];users=j.users||[]}
 
 const HEAD={new:['Нова помилка','Записати займає хвилину'],log:['Журнал помилок','Усі помилки команди'],sol:['Рішення','Як уникнути і що робити'],sum:['Огляд','Скільки коштують помилки'],ppl:['Люди','Доступ і ролі']};
 const IC={new:'<path d="M12 5v14M5 12h14"/>',log:'<path d="M4 6h16M4 12h16M4 18h10"/>',sol:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',sum:'<path d="M5 20V10M12 20V4M19 20v-7"/>',ppl:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>'};
@@ -229,7 +231,7 @@ new:()=>`<form id="fm">
  <p class="hint">До 6 фото. Можна зняти камерою або вибрати з галереї.</p>
  <div style="margin-top:22px"><button class="btn" type="submit" id="go">Записати помилку</button></div></form>`,
 log:()=>{const mine=fRole==='Мої';
- const list=errs.filter(e=>(fRole==='Усі'||(mine?(e.byId===me.id||e.r===me.role):e.r===fRole))&&(!q||(e.tx+' '+e.o+' '+e.c+' '+e.id).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.id-a.id);
+ const list=errs.filter(e=>(fRole==='Усі'||(mine?(e.byId===me.id||rolesOf(me.role).includes(e.r)):e.r===fRole))&&(!q||(e.tx+' '+e.o+' '+e.c+' '+e.id).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.id-a.id);
  return `<input type="search" id="q" placeholder="Пошук: замовлення, опис, номер" value="${esc(q)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі','Мої',...ROLES],fRole,'fr')}</div>
  ${list.map(card).join('')||`<p class="empty">${errs.length?'Нічого не знайдено':'Помилок ще немає. Перша запишеться у вкладці «Нова».'}</p>`}`},
 sol:()=>{const l=sols.filter(s=>(fSol==='Усі'||s.r===fSol)&&(!qs||(s.t+' '+s.c+' '+s.why+' '+s.st).toLowerCase().includes(qs.toLowerCase()))).sort((a,b)=>reps(b.id)-reps(a.id));
@@ -250,10 +252,11 @@ sum:()=>{const t=new Date();t.setDate(t.getDate()-30);const from=ymd(t);
  <p class="hint" style="margin:-10px 0 22px">Помилка з кількома видами втрат враховується в кожному з них. Без виду: ${m.filter(e=>!(e.ls||[]).length).length}.</p>
  <h2>Що повторюється</h2>${top.map(([s,n])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(s.t)}</span><span class="rep">${n}×</span></div>`).join('')||'<p class="meta">Поки нічого не повторюється</p>'}`},
 ppl:()=>{const ord={'Очікує':0,'Активний':1,'Заблокований':2};
- return `<p class="hint" style="margin:0 0 12px">Нові працівники відкривають бота й натискають «Журнал». Тут вони з'являються зі статусом «Очікує»: оберіть роль — доступ відкриється одразу. Зміни зберігаються автоматично.</p>
+ return `<p class="hint" style="margin:0 0 12px">Нові працівники відкривають бота й натискають «Журнал». Тут вони з'являються зі статусом «Очікує»: оберіть одну або кілька ролей — доступ відкриється одразу. Зміни зберігаються автоматично.</p>
  ${users.slice().sort((a,b)=>ord[a.status]-ord[b.status]).map(u=>`<div class="person"><div class="row"><b>${esc(u.name)}</b><span class="st ${u.status==='Активний'?'ok':u.status==='Очікує'?'rev':'new'}">${esc(u.status)}</span></div>
   ${u.username?`<div class="meta">@${esc(u.username)}</div>`:''}
-  <div class="two"><select class="f" data-ur="${esc(u.id)}" aria-label="Роль">${opts([...ROLES,'Адмін'],u.role,'— роль —')}</select><select class="f" data-us="${esc(u.id)}" aria-label="Статус">${opts(USER_ST,u.status)}</select></div></div>`).join('')}`}
+  <div class="chips" style="margin-top:10px">${[...ROLES,'Адмін'].map(r=>`<button type="button" class="chip" data-ur="${esc(u.id)}" data-rv="${esc(r)}" aria-pressed="${rolesOf(u.role).includes(r)}">${esc(r)}</button>`).join('')}</div>
+  <div style="margin-top:10px"><select class="f" data-us="${esc(u.id)}" aria-label="Статус">${opts(USER_ST,u.status)}</select></div></div>`).join('')}`}
 };
 
 function render(){
@@ -349,15 +352,18 @@ function showLean(){
  <div style="margin-top:14px"><button class="btn sec" id="cls">Закрити</button></div>`);$('cls').onclick=close}
 function showBig(id){openSheet(`<img class="big" src="${thumb(id)}" alt="Фото помилки"><div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);$('cls').onclick=close}
 
-async function saveUser(id,changed){
- const rs=document.querySelector(`[data-ur="${CSS.escape(id)}"]`),ss=document.querySelector(`[data-us="${CSS.escape(id)}"]`);
+async function saveUser(id,changed,toggle){
+ const u=users.find(x=>x.id===id),ss=document.querySelector(`[data-us="${CSS.escape(id)}"]`);
+ let rl=rolesOf(u&&u.role);
+ if(toggle)rl=rl.includes(toggle)?rl.filter(x=>x!==toggle):[...rl,toggle];
  // Обрали роль людині, що чекає, — одразу відкриваємо доступ
- if(changed==='role'&&rs.value&&ss.value==='Очікує')ss.value='Активний';
- const role=rs.value,status=ss.value,u=users.find(x=>x.id===id);
- rs.disabled=ss.disabled=true;
+ if(changed==='role'&&rl.length&&ss.value==='Очікує')ss.value='Активний';
+ const role=rl.join(', '),status=ss.value;
+ document.querySelectorAll(`[data-ur="${CSS.escape(id)}"]`).forEach(b=>b.disabled=true);ss.disabled=true;
  try{await api('setUser',{id,role,status});await refresh();render();toast(`Збережено: ${esc(u?u.name:'')} — ${esc(role||'без ролі')}, ${esc(status.toLowerCase())}.`)}
  catch(x){toast('Не збережено: '+esc(x.message));render()}}
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.ur)saveUser(t.dataset.ur,'role');else if(t.dataset.us)saveUser(t.dataset.us,'status')});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.us)saveUser(t.dataset.us,'status')});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-rv]');if(t&&!t.disabled)saveUser(t.dataset.ur,'role',t.dataset.rv)});
 
 let tt;function toast(h){const t=$('toast');t.innerHTML=h;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),7000)}
 $('toast').onclick=()=>$('toast').classList.remove('on');
