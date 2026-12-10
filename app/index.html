@@ -142,8 +142,10 @@ const fdate=s=>{const[y,m,d]=String(s).split('-').map(Number);return y?new Date(
 const ymd=t=>t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
 const thumb=id=>'https://drive.google.com/thumbnail?id='+encodeURIComponent(id)+'&sz=w800';
 const qp=new URLSearchParams(location.search);
-let API=qp.get('api');
-try{if(API)localStorage.setItem('mh-api',API);else API=localStorage.getItem('mh-api')}catch(e){}
+// Адреса сервера (Apps Script, /exec). Якщо вказана тут, вона головніша за адресу з кнопки бота.
+const FIXED_API='https://script.google.com/macros/s/AKfycbzyv_mt23sIhePIesOuAjgk_Y5rdfJZjWuy8dxOsGSx7FugTL1X3qM44IVH9i3hONCWJQ/exec';
+let API=FIXED_API||qp.get('api');
+try{if(!FIXED_API){if(API)localStorage.setItem('mh-api',API);else API=localStorage.getItem('mh-api')}}catch(e){}
 
 let me=null,errs=[],sols=[],users=[];
 let held=null,tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[]},busy=false;
