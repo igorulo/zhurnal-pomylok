@@ -16,7 +16,7 @@
  */
 
 const SHEETS = {
-  E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено'] },
+  E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено', 'Види втрат (Lean)'] },
   S: { name: 'Рішення', head: ['ID', 'Назва', 'Етап', 'Що не так', 'Ділянка', 'Чому стається', 'Як уникнути', 'Що робити, якщо сталося'] },
   U: { name: 'Люди', head: ['Telegram ID', "Ім'я", 'Username', 'Роль', 'Статус', 'Додано'] }
 };
@@ -25,6 +25,8 @@ const CATS = ['Розміри', 'Матеріал / колір', 'Фурніту
 const ROLES = ['Дизайнер', 'Конструктор', 'Складальник', 'Монтажник'];
 const ADMIN = 'Адмін';
 const STATUSES = ['Нова', 'На розборі', 'Розібрано'];
+const LOSSES = ['Брак і переробки', 'Перевиробництво', 'Очікування', 'Зайве транспортування', 'Надлишкові запаси', 'Зайві рухи', 'Зайва обробка', 'Невикористані знання людей'];
+const losses = v => (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim()).filter(x => LOSSES.indexOf(x) >= 0).filter((x, i, a) => a.indexOf(x) === i);
 const USER_ST = ['Активний', 'Очікує', 'Заблокований'];
 
 const P = () => PropertiesService.getScriptProperties();
@@ -123,7 +125,7 @@ function errors(adm) {
     ph: String(x[9]).split(',').filter(Boolean),
     s: String(x[10] || 'Нова'),
     cost: adm && x[11] !== '' ? Number(x[11]) : null,
-    cause: String(x[12]), sol: x[13] === '' ? null : +x[13]
+    cause: String(x[12]), sol: x[13] === '' ? null : +x[13], ls: losses(x[15])
   }));
 }
 
@@ -144,8 +146,8 @@ function add(b, me) {
   if (!o || !tx || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || ROLES.indexOf(b.r) < 0) throw new Error('Заповніть замовлення, етап, що не так, ділянку й опис.');
   const ph = (b.photos || []).slice(0, 6).map(savePhoto);
   const id = nextId('E');
-  sh('E').appendRow([id, new Date(), o, b.st, b.c, b.r, clean(me.name, 80), me.id, tx, ph.join(','), 'Нова', '', '', '', new Date()]);
-  notifyAdmins('🔴 <b>Нова помилка № ' + id + '</b>\n' + h(String(b.o).trim()) + '\n' + h(b.st) + ' · ' + h(b.c) + ' · ' + h(b.r) + '\n\n' + h(String(b.tx).trim().slice(0, 2000)) + '\n\nЗаписав(-ла): ' + h(me.name), ph[0]);
+  sh('E').appendRow([id, new Date(), o, b.st, b.c, b.r, clean(me.name, 80), me.id, tx, ph.join(','), 'Нова', '', '', '', new Date(), losses(b.ls).join(', ')]);
+  notifyAdmins('🔴 <b>Нова помилка № ' + id + '</b>\n' + h(String(b.o).trim()) + '\n' + h(b.st) + ' · ' + h(b.c) + ' · ' + h(b.r) + (losses(b.ls).length ? '\nВтрати: ' + h(losses(b.ls).join(', ')) : '') + '\n\n' + h(String(b.tx).trim().slice(0, 2000)) + '\n\nЗаписав(-ла): ' + h(me.name), ph[0]);
   return { id: id };
 }
 
@@ -166,7 +168,7 @@ function update(b) {
   const cost = b.cost === '' || b.cost == null ? '' : Math.max(0, Math.round(Number(b.cost) || 0));
   const st = STATUSES.indexOf(b.s) >= 0 ? b.s : old[10];
   const sol = b.sol ? +b.sol : '';
-  sh('E').getRange(i + 2, 11, 1, 5).setValues([[st, cost, clean(b.cause, 500), sol, new Date()]]);
+  sh('E').getRange(i + 2, 11, 1, 6).setValues([[st, cost, clean(b.cause, 500), sol, new Date(), b.ls ? losses(b.ls).join(', ') : old[15]]]);
   let sent = 0;
   if (sol && String(sol) !== String(old[13])) sent = lesson(old, sol);
   return { ok: true, sent: sent };
@@ -253,10 +255,12 @@ function weeklyReport() {
   const w = all.filter(x => x[1] instanceof Date && x[1].getTime() >= since);
   const cost = w.reduce((a, x) => a + (Number(x[11]) || 0), 0);
   const by = {};
-  w.forEach(x => { by[x[3]] = (by[x[3]] || 0) + 1; });
+  const bl = {};
+  w.forEach(x => { by[x[3]] = (by[x[3]] || 0) + 1; losses(x[15]).forEach(l => { bl[l] = (bl[l] || 0) + 1; }); });
   const wait = all.filter(x => x[10] !== 'Розібрано').length;
   const text = '📊 <b>Помилки за тиждень</b>\n\nЗаписано: <b>' + w.length + '</b>\nВтрати (заповнені): <b>' + cost.toLocaleString('uk-UA') + ' грн</b>\nЧекають розбору: <b>' + wait + '</b>' +
-    (w.length ? '\n\nЗа етапами:\n' + Object.keys(by).sort((a, b) => by[b] - by[a]).map(k => '• ' + h(k) + ': ' + by[k]).join('\n') : '');
+    (w.length ? '\n\nЗа етапами:\n' + Object.keys(by).sort((a, b) => by[b] - by[a]).map(k => '• ' + h(k) + ': ' + by[k]).join('\n') : '') +
+    (Object.keys(bl).length ? '\n\nЗа видами втрат:\n' + Object.keys(bl).sort((a, b) => bl[b] - bl[a]).map(k => '• ' + h(k) + ': ' + bl[k]).join('\n') : '');
   notifyAdmins(text);
 }
 
@@ -274,15 +278,7 @@ function setup() {
   const ss = SpreadsheetApp.getActive();
   p.setProperty('SHEET_ID', ss.getId());
 
-  Object.keys(SHEETS).forEach(k => {
-    const d = SHEETS[k];
-    let s = ss.getSheetByName(d.name) || ss.insertSheet(d.name);
-    if (s.getLastRow() === 0) {
-      s.appendRow(d.head);
-      s.setFrozenRows(1);
-      s.getRange(1, 1, 1, d.head.length).setFontWeight('bold').setBackground('#4a3326').setFontColor('#ffffff');
-    }
-  });
+  heads(ss);
   sh('U').getRange('A:A').setNumberFormat('@');
   if (!rows('S').some(x => x[0] !== '')) {
     SEED.forEach((s, i) => sh('S').appendRow([i + 1, s.t, s.st, s.c, s.r, s.why, s.pre.join('\n'), s.fix.join('\n')]));
@@ -308,8 +304,19 @@ function setup() {
 
 /* ---------- Оновлення: запустити один раз після вставки нового коду ---------- */
 
+/** Створює аркуші й заголовки; дописує нові стовпці в наявні аркуші, даних не чіпає. */
+function heads(ss) {
+  Object.keys(SHEETS).forEach(k => {
+    const d = SHEETS[k];
+    const s = ss.getSheetByName(d.name) || ss.insertSheet(d.name);
+    if (s.getLastRow() === 0) { s.appendRow(d.head); s.setFrozenRows(1); }
+    s.getRange(1, 1, 1, d.head.length).setValues([d.head]).setFontWeight('bold').setBackground('#4a3326').setFontColor('#ffffff');
+  });
+}
+
 /** Додає в базу рішень стартові рішення, яких там ще немає (за назвою). Нічого не видаляє. */
 function onovyty() {
+  heads(book());
   const have = sols().map(x => x.t);
   let n = nextId('S'), added = 0;
   SEED.forEach(s => {
@@ -317,7 +324,7 @@ function onovyty() {
     sh('S').appendRow([n++, s.t, s.st, s.c, s.r, s.why, s.pre.join('\n'), s.fix.join('\n')]);
     added++;
   });
-  Logger.log('Готово. Додано нових рішень: ' + added);
+  Logger.log('Готово. Стовпці оновлено. Додано нових рішень: ' + added);
 }
 
 /* ---------- Стартова база рішень ---------- */

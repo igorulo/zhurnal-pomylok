@@ -110,6 +110,8 @@ nav button[aria-current=page]{color:var(--red)}
 .btn[disabled]{opacity:.6;cursor:wait}
 .person{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .person .two{margin-top:8px}
+.tag.lean{background:var(--ambbg);color:var(--amb)}
+.row .linkbtn{padding:10px 0 4px;margin-top:6px}
 .linkbtn{background:none;border:0;color:var(--red);font:600 15px Inter,sans-serif;padding:10px 0;cursor:pointer;min-height:44px}
 </style>
 </head>
@@ -132,6 +134,16 @@ const STAGES=['Замір','Дизайн-проєкт','Конструюванн
 const ROLE_OF={'Замір':'Дизайнер','Дизайн-проєкт':'Дизайнер','Конструювання':'Конструктор','Розкрій':'Складальник','Крайкування':'Складальник','Збірка':'Складальник','Монтаж':'Монтажник'};
 const ROLES=['Дизайнер','Конструктор','Складальник','Монтажник'];
 const CATS=['Розміри','Матеріал / колір','Фурнітура','Присадка','Кромка','Комунікації','Узгодження з клієнтом','Доставка і занос','Пошкодження'];
+const LEAN=[
+ {n:'Брак і переробки',s:'Зробили неправильно — робимо вдруге',ex:['Помилка в замірі — фасад не стає на місце','Деталь розкроєна не за розміром або не з того декору','Пенали зібрали в цеху, а вони не пройшли в двері — розбирали на об\'єкті'],fix:'Перевіряти замір і проєкт до розкрою, працювати за специфікацією з «Базису», перевіряти деталь одразу після операції.'},
+ {n:'Перевиробництво',s:'Зробили більше або раніше, ніж треба',ex:['Розкроїли деталі на непідтверджене замовлення','Кілька варіантів проєкту, коли клієнт просив один'],fix:'Запускати в роботу лише підтверджене замовлення з авансом.'},
+ {n:'Очікування',s:'Людина чи станок стоять і чекають',ex:['Розкрійник чекає креслення від дизайнера','Монтажники чекають доставку або деталі на об\'єкті','Станок стоїть — закінчилася крайка'],fix:'Готувати матеріал і документи заздалегідь, вчасно повідомляти про нестачу.'},
+ {n:'Зайве транспортування',s:'Матеріал і деталі возимо та переносимо без потреби',ex:['Повторний виїзд на об\'єкт по забуту деталь','Меблі возять склад → салон → склад'],fix:'Продумане розміщення в цеху, комплектація за чек-листом перед виїздом.'},
+ {n:'Надлишкові запаси',s:'На складі лежить більше, ніж потрібно зараз',ex:['Обрізки ЛДСП, які роками ніхто не використовує','Фурнітура «про запас» без руху'],fix:'Закуповувати під замовлення, вести облік залишків, обрізки маркувати й використовувати першими.'},
+ {n:'Зайві рухи',s:'Людина ходить, шукає, нахиляється, тягнеться',ex:['Шукати рулетку, свердло чи кріплення','Шукати на диску креслення чи договір'],fix:'У кожного інструмента своє місце, усе потрібне під рукою, порядок у папках.'},
+ {n:'Зайва обробка',s:'Робимо більше, ніж просив клієнт, або те саме двічі',ex:['Переписуємо дані замовлення вручну з документа в документ','Кілька разів перераховуємо той самий кошторис'],fix:'Стандарти якості, шаблони документів, одноразове введення даних.'},
+ {n:'Невикористані знання людей',s:'Ідеї та досвід працівників ніхто не питає',ex:['Монтажник знає, чому не сходяться розміри, але мовчить','Досвідчений працівник не передає знання новому'],fix:'Регулярно питати «що заважає працювати?», вислуховувати й впроваджувати ідеї.'}];
+const LOSSES=LEAN.map(x=>x.n);
 const STATUSES=['Нова','На розборі','Розібрано'];
 const SCLS={'Нова':'new','На розборі':'rev','Розібрано':'ok'};
 const USER_ST=['Активний','Очікує','Заблокований'];
@@ -148,7 +160,7 @@ let API=FIXED_API||qp.get('api');
 try{if(!FIXED_API){if(API)localStorage.setItem('mh-api',API);else API=localStorage.getItem('mh-api')}}catch(e){}
 
 let me=null,errs=[],sols=[],users=[];
-let held=null,tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[]},busy=false;
+let held=null,adLs=[],tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[],ls:[]},busy=false;
 const isAdm=()=>me&&me.role==='Адмін';
 
 if(tg){tg.ready();tg.expand();
@@ -195,7 +207,7 @@ const waiting=()=>users.filter(u=>u.status==='Очікує').length;
 function card(e){
  return `<div class="card ${e.s==='Розібрано'?'ok':e.s==='На розборі'?'rev':''}" data-err="${e.id}" tabindex="0" role="button"><div class="row"><span class="no">№ ${e.id}</span><span class="st ${SCLS[e.s]||'new'}">${esc(e.s)}</span></div>
  <div class="meta">${fdate(e.d)} · ${esc(e.o)}</div><p class="desc">${esc(e.tx)}</p>
- <div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span>${e.ph.length?`<span class="tag">Фото: ${e.ph.length}</span>`:''}${isAdm()?`<span class="tag"><b>${money(e.cost)}</b></span>`:''}</div></div>`}
+ <div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span>${(e.ls||[]).map(l=>`<span class="tag lean">${esc(l)}</span>`).join('')}${e.ph.length?`<span class="tag">Фото: ${e.ph.length}</span>`:''}${isAdm()?`<span class="tag"><b>${money(e.cost)}</b></span>`:''}</div></div>`}
 function solCard(s){const n=reps(s.id);
  return `<div class="sol"><div class="row"><h3>${esc(s.t)}</h3>${n?`<span class="rep">${n}×</span>`:''}</div>
  <div class="meta">${esc(s.st)} · ${esc(s.c)} · ${esc(s.r)}</div>
@@ -208,6 +220,8 @@ new:()=>`<form id="fm">
  <label class="l" for="o">Замовлення</label><input type="text" id="o" maxlength="120" placeholder="№ або прізвище клієнта" value="${esc(draft.o||'')}">
  <label class="l">Етап, де допустили помилку</label><div class="chips">${chips(STAGES,draft.st,'st')}</div>
  <label class="l">Що не так</label><div class="chips">${chips(CATS,draft.c,'c')}</div>
+ <div class="row"><label class="l">Вид втрати (Lean)</label><button type="button" class="linkbtn" data-lean="1">Що це?</button></div><div class="chips">${LOSSES.map(x=>`<button type="button" class="chip" data-ls="${esc(x)}" aria-pressed="${(draft.ls||[]).includes(x)}">${esc(x)}</button>`).join('')}</div>
+ <p class="hint">Можна обрати кілька. Не впевнені — пропустіть, адміністратор допоможе.</p>
  <label class="l" for="r">Чия ділянка</label><select class="f" id="r">${opts(ROLES,draft.r||ROLE_OF[draft.st]||'',draft.st?null:'— оберіть етап або ділянку —')}</select>
  <p class="hint">Підставляється за етапом. Це не пошук винних, а адреса, куди піде пояснення.</p>
  <label class="l" for="tx">Опис</label><textarea id="tx" maxlength="2000" placeholder="Що побачили і що вже зробили на місці">${esc(draft.tx||'')}</textarea>
@@ -220,7 +234,7 @@ log:()=>{const mine=fRole==='Мої';
  ${list.map(card).join('')||`<p class="empty">${errs.length?'Нічого не знайдено':'Помилок ще немає. Перша запишеться у вкладці «Нова».'}</p>`}`},
 sol:()=>{const l=sols.filter(s=>(fSol==='Усі'||s.r===fSol)&&(!qs||(s.t+' '+s.c+' '+s.why+' '+s.st).toLowerCase().includes(qs.toLowerCase()))).sort((a,b)=>reps(b.id)-reps(a.id));
  return `<input type="search" id="qs" placeholder="Пошук: кромка, плінтус, петля" value="${esc(qs)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі',...ROLES],fSol,'fs')}</div>
- ${isAdm()?'<button class="btn sec" id="ns" style="margin-bottom:12px">＋ Нове рішення</button>':''}${l.map(solCard).join('')||'<p class="empty">Нічого не знайдено</p>'}`},
+ <button class="btn sec" data-lean="1" style="margin-bottom:12px">8 видів втрат — пам'ятка</button>${isAdm()?'<button class="btn sec" id="ns" style="margin-bottom:12px">＋ Нове рішення</button>':''}${l.map(solCard).join('')||'<p class="empty">Нічого не знайдено</p>'}`},
 sum:()=>{const t=new Date();t.setDate(t.getDate()-30);const from=ymd(t);
  const m=errs.filter(e=>e.d>=from);const tot=m.reduce((a,e)=>a+(e.cost||0),0);const done=m.filter(e=>e.s==='Розібрано').length;
  const grp=(key,arr)=>{const r=arr.map(k=>{const g=m.filter(e=>e[key]===k);return[k,g.reduce((a,e)=>a+(e.cost||0),0),g.length]}).filter(x=>x[2]);const mx=Math.max(1,...r.map(x=>x[1]));
@@ -231,6 +245,9 @@ sum:()=>{const t=new Date();t.setDate(t.getDate()-30);const from=ymd(t);
  ${wait||nocost?`<div class="box" style="margin:0 0 18px">${wait?`<b>${wait} чекають розбору.</b> `:''}${nocost?`Без вартості: ${nocost}. `:''}Відкрийте в журналі й заповніть.</div>`:''}
  <h2>Втрати за етапами</h2><div class="bars">${grp('st',STAGES)}</div>
  <h2>Втрати за ділянками</h2><div class="bars">${grp('r',ROLES)}</div>
+ <h2>Втрати за видами Lean</h2><div class="bars">${(()=>{const r=LOSSES.map(k=>{const g=m.filter(e=>(e.ls||[]).includes(k));return[k,g.reduce((a,e)=>a+(e.cost||0),0),g.length]}).filter(x=>x[2]);const mx=Math.max(1,...r.map(x=>x[1]));
+  return r.sort((a,b)=>b[1]-a[1]||b[2]-a[2]).map(x=>`<div class="bar alt"><span>${esc(x[0])}</span><i style="width:${Math.max(2,x[1]/mx*100)}%"></i><em>${money(x[1])} · ${x[2]}</em></div>`).join('')||'<p class="meta">Ще не позначено жодної втрати</p>'})()}</div>
+ <p class="hint" style="margin:-10px 0 22px">Помилка з кількома видами втрат враховується в кожному з них. Без виду: ${m.filter(e=>!(e.ls||[]).length).length}.</p>
  <h2>Що повторюється</h2>${top.map(([s,n])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(s.t)}</span><span class="rep">${n}×</span></div>`).join('')||'<p class="meta">Поки нічого не повторюється</p>'}`},
 ppl:()=>{const ord={'Очікує':0,'Активний':1,'Заблокований':2};
  return `<p class="hint" style="margin:0 0 12px">Нові працівники відкривають бота й натискають «Журнал». Тут вони з'являються зі статусом «Очікує»: оберіть роль — доступ відкриється одразу. Зміни зберігаються автоматично.</p>
@@ -253,15 +270,16 @@ function bindForm(fm){
  const keep=()=>{draft.o=$('o').value;draft.tx=$('tx').value;draft.r=$('r').value};
  fm.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{keep();draft.st=b.dataset.st;draft.r=ROLE_OF[draft.st];render()});
  fm.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{keep();draft.c=b.dataset.c;render()});
+ fm.querySelectorAll('[data-ls]').forEach(b=>b.onclick=()=>{keep();const v=b.dataset.ls;draft.ls=draft.ls||[];draft.ls=draft.ls.includes(v)?draft.ls.filter(x=>x!==v):[...draft.ls,v];render()});
  fm.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{keep();draft.ph.splice(+b.dataset.rm,1);render()});
  const ph=$('ph');if(ph)ph.onchange=async e=>{keep();const files=[...e.target.files].slice(0,6-draft.ph.length);
   for(const f of files){try{draft.ph.push(await shrink(f))}catch(x){toast('Не вдалося прочитати одне з фото.')}}render()};
  fm.onsubmit=async ev=>{ev.preventDefault();if(busy)return;keep();
   if(!draft.o.trim()||!draft.st||!draft.c||!draft.r||!draft.tx.trim()){toast('Заповніть замовлення, етап, що не так, ділянку й опис.');return}
   busy=true;const go=$('go');go.disabled=true;go.textContent='Надсилаю…';
-  try{const j=await api('add',{o:draft.o,st:draft.st,c:draft.c,r:draft.r,tx:draft.tx,photos:draft.ph});
+  try{const j=await api('add',{o:draft.o,st:draft.st,c:draft.c,r:draft.r,tx:draft.tx,ls:draft.ls||[],photos:draft.ph});
    const match=sols.find(s=>s.c===draft.c&&s.st===draft.st)||sols.find(s=>s.c===draft.c);
-   draft={st:'',c:'',ph:[]};await refresh().catch(()=>{});render();
+   draft={st:'',c:'',ph:[],ls:[]};await refresh().catch(()=>{});render();
    tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred('success');
    toast(`<b>Записано № ${esc(j.id)}.</b> Адміністратор отримав сповіщення.`+(match?`<br><br>Схожа помилка вже була: «${esc(match.t)}». Що робити: ${esc(match.fix[0]||'')}.`:''))}
   catch(e){toast('Не записано: '+esc(e.message));go.disabled=false;go.textContent='Записати помилку'}
@@ -277,6 +295,7 @@ function openErr(id){
  openSheet(`<div class="row"><h2 style="margin:0">Помилка № ${e.id}</h2><span class="st ${SCLS[e.s]||'new'}">${esc(e.s)}</span></div>
  <div class="meta" style="margin-top:4px">${fdate(e.d)} · ${esc(e.o)} · записав(-ла) ${esc(e.by)}</div>
  <p class="desc">${esc(e.tx)}</p><div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span></div>
+ ${(e.ls||[]).length?`<div class="tags" style="margin-top:6px">${e.ls.map(l=>`<span class="tag lean">${esc(l)}</span>`).join('')}</div>`:''}
  ${e.ph.length?`<div class="photos">${e.ph.map(p=>`<a href="#" data-big="${esc(p)}"><img src="${thumb(p)}" alt="Фото помилки" loading="lazy"></a>`).join('')}</div>`:''}
  ${e.cause?`<div class="box"><b>Причина:</b> ${esc(e.cause)}</div>`:''}
  ${s?`<h2 style="margin-top:18px">Що робити</h2>${solCard(s)}`:'<div class="box">Рішення ще не додано. Адміністратор розбере помилку й надішле пояснення в Telegram.</div>'}
@@ -284,16 +303,20 @@ function openErr(id){
   <div class="two"><div><label class="l" for="ec">Вартість, грн</label><input type="number" id="ec" inputmode="numeric" min="0" value="${e.cost??''}" placeholder="0"></div>
   <div><label class="l" for="es">Статус</label><select class="f" id="es">${opts(STATUSES,e.s)}</select></div></div>
   <label class="l" for="ecs">Справжня причина</label><input type="text" id="ecs" maxlength="500" value="${esc(e.cause)}" placeholder="Чому так сталося">
+  <label class="l">Вид втрати (Lean)</label><div class="chips" id="als">${LOSSES.map(x=>`<button type="button" class="chip" data-al="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join('')}</div>
   <label class="l" for="esl">Рішення з бази</label><select class="f" id="esl"><option value="">— не вибрано —</option>${sols.map(x=>`<option value="${x.id}" ${x.id===e.sol?'selected':''}>${esc(x.t)}</option>`).join('')}</select>
   <button class="linkbtn" id="nsl">＋ Немає потрібного — створити рішення</button>
   <p class="hint">Коли ви оберете нове рішення і збережете, пояснення піде в Telegram автору і всім людям ділянки «${esc(e.r)}».</p>
   <div style="margin-top:14px"><button class="btn" id="esv">Зберегти</button></div></div>`:''}
  <div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);
  $('cls').onclick=close;
- const nsl=$('nsl');if(nsl)nsl.onclick=()=>{held={id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value};solForm(Object.assign({},e,{cause:held.cause}))};
- if(isAdm()&&held&&held.id===e.id){$('ec').value=held.cost;$('es').value=held.s;$('ecs').value=held.cause;held=null}
+ const nsl=$('nsl');if(nsl)nsl.onclick=()=>{held={id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,ls:adLs.slice()};solForm(Object.assign({},e,{cause:held.cause}))};
+ adLs=(e.ls||[]).slice();
+ if(isAdm()&&held&&held.id===e.id){$('ec').value=held.cost;$('es').value=held.s;$('ecs').value=held.cause;adLs=held.ls;held=null}
+ const paintLs=()=>document.querySelectorAll('[data-al]').forEach(b=>b.setAttribute('aria-pressed',String(adLs.includes(b.dataset.al))));paintLs();
+ document.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const v=b.dataset.al;adLs=adLs.includes(v)?adLs.filter(x=>x!==v):[...adLs,v];paintLs()});
  const sv=$('esv');if(sv)sv.onclick=async()=>{sv.disabled=true;sv.textContent='Зберігаю…';
-  try{const j=await api('update',{id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,sol:$('esl').value});await refresh();close();render();
+  try{const j=await api('update',{id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,ls:adLs,sol:$('esl').value});await refresh();close();render();
    toast(`№ ${e.id} збережено.`+(j.sent?` Пояснення надіслано в Telegram (отримувачів: ${j.sent}).`:''))}
   catch(x){toast('Не збережено: '+esc(x.message));sv.disabled=false;sv.textContent='Зберегти'}}}
 
@@ -317,6 +340,13 @@ function solForm(forErr){
    if(forErr){openErr(forErr.id);$('esl').value=String(j.id);toast('Рішення додано. Натисніть «Зберегти», щоб надіслати пояснення.')}else{close();toast('Рішення додано в базу.')}}
   catch(x){toast('Не додано: '+esc(x.message));b.disabled=false;b.textContent='Додати в базу'}}}
 
+function showLean(){
+ openSheet(`<h2>8 видів втрат</h2>
+ <p style="margin:0 0 12px"><b>Втрата — це будь-яка дія, матеріал чи час, за які клієнт не платить і які не роблять меблі кращими для нього.</b></p>
+ ${LEAN.map((x,i)=>`<div class="sol"><h3>${i+1}. ${esc(x.n)}</h3><div class="meta">${esc(x.s)}</div><h4>Приклади</h4><ol>${x.ex.map(t=>`<li>${esc(t)}</li>`).join('')}</ol><h4>Як зменшити</h4><div>${esc(x.fix)}</div></div>`).join('')}
+ <div class="box"><b>Простий тест:</b> уявіть, що клієнт стоїть поруч і дивиться на вашу роботу. Якщо він спитав би «а за що я тут плачу?» — це втрата.</div>
+ <div class="box"><b>Головне правило:</b> шукаємо причину, а не винного. Хто помітив і сказав про втрату — допомагає компанії.</div>
+ <div style="margin-top:14px"><button class="btn sec" id="cls">Закрити</button></div>`);$('cls').onclick=close}
 function showBig(id){openSheet(`<img class="big" src="${thumb(id)}" alt="Фото помилки"><div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);$('cls').onclick=close}
 
 async function saveUser(id,changed){
@@ -333,12 +363,13 @@ let tt;function toast(h){const t=$('toast');t.innerHTML=h;t.classList.add('on');
 $('toast').onclick=()=>$('toast').classList.remove('on');
 $('sheet').onclick=e=>{if(e.target.id==='sheet')close()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close();if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.err)openErr(+e.target.dataset.err)});
-document.addEventListener('click',e=>{const t=e.target.closest('[data-tab],[data-err],[data-fr],[data-fs],[data-big]');if(!t)return;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-tab],[data-err],[data-fr],[data-fs],[data-big],[data-lean]');if(!t)return;
  if(t.dataset.tab){tab=t.dataset.tab;render();window.scrollTo(0,0);if(tab!=='new'){const at=tab;refresh().then(()=>{if(tab===at&&!$('sheet').classList.contains('on'))render()}).catch(()=>{})}}
  else if(t.dataset.err)openErr(+t.dataset.err);
  else if(t.dataset.fr){fRole=t.dataset.fr;render()}
  else if(t.dataset.fs){fSol=t.dataset.fs;render()}
- else if(t.dataset.big){e.preventDefault();showBig(t.dataset.big)}});
+ else if(t.dataset.big){e.preventDefault();showBig(t.dataset.big)}
+ else if(t.dataset.lean){if(tab==='new'){const k=$('o');if(k){draft.o=k.value;draft.tx=$('tx').value;draft.r=$('r').value}}showLean()}});
 load();
 }
 </script>
