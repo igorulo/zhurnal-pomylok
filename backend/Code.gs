@@ -16,13 +16,28 @@
  */
 
 const SHEETS = {
-  E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено', 'Види втрат (Lean)'] },
+  E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено', 'Види втрат (Lean)', 'Хто виготовляв'] },
   S: { name: 'Рішення', head: ['ID', 'Назва', 'Етап', 'Що не так', 'Ділянка', 'Чому стається', 'Як уникнути', 'Що робити, якщо сталося'] },
-  U: { name: 'Люди', head: ['Telegram ID', "Ім'я", 'Username', 'Роль', 'Статус', 'Додано'] }
+  U: { name: 'Люди', head: ['Telegram ID', "Ім'я", 'Username', 'Роль', 'Статус', 'Додано'] },
+  M: { name: 'Виробники', head: ['Назва', 'Активний'] }
 };
-const STAGES = ['Замір', 'Дизайн-проєкт', 'Конструювання', 'Розкрій', 'Крайкування', 'Збірка', 'Монтаж'];
+const STAGES = ['Замір', 'Дизайн-проєкт', 'Конструювання', 'Виробництво', 'Розкрій', 'Крайкування', 'Збірка', 'Монтаж'];
 const CATS = ['Розміри', 'Матеріал / колір', 'Фурнітура', 'Присадка', 'Кромка', 'Комунікації', 'Узгодження з клієнтом', 'Доставка і занос', 'Пошкодження'];
 const ROLES = ['Дизайнер', 'Конструктор', 'Складальник', 'Монтажник'];
+/** Ділянки помилки: ролі команди + сторонній виробник (помилка не наша, основа для претензії). */
+const OUTSIDE = 'Сторонній виробник';
+const AREAS = ROLES.concat(OUTSIDE);
+const OWN = 'Власний цех';
+const MAKERS0 = ['Віяр', 'Фурні', 'Неском'];
+function makers() {
+  return rows('M').filter(x => String(x[0]).trim() !== '').map(x => ({ n: String(x[0]).trim(), on: x[1] !== false && String(x[1]).toLowerCase() !== 'ні' && String(x[1]).toLowerCase() !== 'false' }));
+}
+function maker(v, keep) {
+  const n = String(v || '').trim();
+  if (!n || n === OWN) return OWN;
+  if (makers().some(m => m.n === n)) return n;
+  return keep !== undefined ? keep : OWN;
+}
 const ADMIN = 'Адмін';
 /** Ролі людини: одна або кілька через кому, напр. «Дизайнер, Конструктор». */
 const rolesOf = v => (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim()).filter(x => ROLES.concat(ADMIN).indexOf(x) >= 0).filter((x, i, a) => a.indexOf(x) === i);
@@ -107,11 +122,12 @@ function route(b, me) {
   const adm = hasRole(me.role, ADMIN);
   const need = () => { if (!adm) throw new Error('Доступно лише адміністратору.'); };
   switch (b.action) {
-    case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [] };
+    case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [], makers: makers().filter(m => adm || m.on) };
     case 'add': return add(b, me);
     case 'update': need(); return update(b);
     case 'addSol': need(); return addSol(b);
     case 'setUser': need(); return setUser(b, me);
+    case 'setMaker': need(); return setMaker(b);
   }
   throw new Error('Невідома дія.');
 }
@@ -128,7 +144,7 @@ function errors(adm) {
     ph: String(x[9]).split(',').filter(Boolean),
     s: String(x[10] || 'Нова'),
     cost: adm && x[11] !== '' ? Number(x[11]) : null,
-    cause: String(x[12]), sol: x[13] === '' ? null : +x[13], ls: losses(x[15])
+    cause: String(x[12]), sol: x[13] === '' ? null : +x[13], ls: losses(x[15]), mk: String(x[16] || '') || OWN
   }));
 }
 
@@ -146,11 +162,11 @@ function nextId(k) {
 
 function add(b, me) {
   const o = clean(b.o, 120), tx = clean(b.tx, 2000);
-  if (!o || !tx || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || ROLES.indexOf(b.r) < 0) throw new Error('Заповніть замовлення, етап, що не так, ділянку й опис.');
+  if (!o || !tx || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || AREAS.indexOf(b.r) < 0) throw new Error('Заповніть замовлення, етап, що не так, ділянку й опис.');
   const ph = (b.photos || []).slice(0, 6).map(savePhoto);
   const id = nextId('E');
-  sh('E').appendRow([id, new Date(), o, b.st, b.c, b.r, clean(me.name, 80), me.id, tx, ph.join(','), 'Нова', '', '', '', new Date(), losses(b.ls).join(', ')]);
-  notifyAdmins('🔴 <b>Нова помилка № ' + id + '</b>\n' + h(String(b.o).trim()) + '\n' + h(b.st) + ' · ' + h(b.c) + ' · ' + h(b.r) + (losses(b.ls).length ? '\nВтрати: ' + h(losses(b.ls).join(', ')) : '') + '\n\n' + h(String(b.tx).trim().slice(0, 2000)) + '\n\nЗаписав(-ла): ' + h(me.name), ph[0]);
+  sh('E').appendRow([id, new Date(), o, b.st, b.c, b.r, clean(me.name, 80), me.id, tx, ph.join(','), 'Нова', '', '', '', new Date(), losses(b.ls).join(', '), maker(b.mk)]);
+  notifyAdmins('🔴 <b>Нова помилка № ' + id + '</b>\n' + h(String(b.o).trim()) + '\n' + h(b.st) + ' · ' + h(b.c) + ' · ' + h(b.r) + (maker(b.mk) !== OWN ? '\nВиготовляв: ' + h(maker(b.mk)) : '') + (losses(b.ls).length ? '\nВтрати: ' + h(losses(b.ls).join(', ')) : '') + '\n\n' + h(String(b.tx).trim().slice(0, 2000)) + '\n\nЗаписав(-ла): ' + h(me.name), ph[0]);
   return { id: id };
 }
 
@@ -171,7 +187,7 @@ function update(b) {
   const cost = b.cost === '' || b.cost == null ? '' : Math.max(0, Math.round(Number(b.cost) || 0));
   const st = STATUSES.indexOf(b.s) >= 0 ? b.s : old[10];
   const sol = b.sol ? +b.sol : '';
-  sh('E').getRange(i + 2, 11, 1, 6).setValues([[st, cost, clean(b.cause, 500), sol, new Date(), b.ls ? losses(b.ls).join(', ') : old[15]]]);
+  sh('E').getRange(i + 2, 11, 1, 7).setValues([[st, cost, clean(b.cause, 500), sol, new Date(), b.ls ? losses(b.ls).join(', ') : old[15], b.mk !== undefined ? maker(b.mk, old[16] || OWN) : (old[16] || OWN)]]);
   let sent = 0;
   if (sol && String(sol) !== String(old[13])) sent = lesson(old, sol);
   return { ok: true, sent: sent };
@@ -181,10 +197,22 @@ function addSol(b) {
   const t = clean(b.t, 200);
   const pre = (b.pre || []).map(s => clean(s, 300)).filter(Boolean);
   const fix = (b.fix || []).map(s => clean(s, 300)).filter(Boolean);
-  if (!t || !pre.length || !fix.length || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || ROLES.indexOf(b.r) < 0) throw new Error('Заповніть назву, етап, категорію, ділянку і хоча б по одному пункту.');
+  if (!t || !pre.length || !fix.length || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || AREAS.indexOf(b.r) < 0) throw new Error('Заповніть назву, етап, категорію, ділянку і хоча б по одному пункту.');
   const id = nextId('S');
   sh('S').appendRow([id, t, b.st, b.c, b.r, clean(b.why, 500), pre.join('\n'), fix.join('\n')]);
   return { id: id };
+}
+
+/** Додати виробника або змінити, чи показувати його у формі. Перейменування — прямо в таблиці. */
+function setMaker(b) {
+  const n = clean(b.n, 60).replace(/^'/, '');
+  if (!n || n === OWN) throw new Error('Вкажіть назву виробника.');
+  const r = rows('M');
+  const i = r.findIndex(x => String(x[0]).trim().toLowerCase() === n.toLowerCase());
+  const on = b.on !== false;
+  if (i >= 0) sh('M').getRange(i + 2, 2).setValues([[on ? 'так' : 'ні']]);
+  else sh('M').appendRow([n, on ? 'так' : 'ні']);
+  return { ok: true };
 }
 
 function setUser(b, me) {
@@ -258,12 +286,17 @@ function weeklyReport() {
   const w = all.filter(x => x[1] instanceof Date && x[1].getTime() >= since);
   const cost = w.reduce((a, x) => a + (Number(x[11]) || 0), 0);
   const by = {};
-  const bl = {};
-  w.forEach(x => { by[x[3]] = (by[x[3]] || 0) + 1; losses(x[15]).forEach(l => { bl[l] = (bl[l] || 0) + 1; }); });
+  const bl = {}, bm = {};
+  w.forEach(x => {
+    by[x[3]] = (by[x[3]] || 0) + 1;
+    losses(x[15]).forEach(l => { bl[l] = (bl[l] || 0) + 1; });
+    if (x[16] && x[16] !== OWN) bm[x[16]] = (bm[x[16]] || 0) + 1;
+  });
   const wait = all.filter(x => x[10] !== 'Розібрано').length;
   const text = '📊 <b>Помилки за тиждень</b>\n\nЗаписано: <b>' + w.length + '</b>\nВтрати (заповнені): <b>' + cost.toLocaleString('uk-UA') + ' грн</b>\nЧекають розбору: <b>' + wait + '</b>' +
     (w.length ? '\n\nЗа етапами:\n' + Object.keys(by).sort((a, b) => by[b] - by[a]).map(k => '• ' + h(k) + ': ' + by[k]).join('\n') : '') +
-    (Object.keys(bl).length ? '\n\nЗа видами втрат:\n' + Object.keys(bl).sort((a, b) => bl[b] - bl[a]).map(k => '• ' + h(k) + ': ' + bl[k]).join('\n') : '');
+    (Object.keys(bl).length ? '\n\nЗа видами втрат:\n' + Object.keys(bl).sort((a, b) => bl[b] - bl[a]).map(k => '• ' + h(k) + ': ' + bl[k]).join('\n') : '') +
+    (Object.keys(bm).length ? '\n\nСторонні виробники:\n' + Object.keys(bm).sort((a, b) => bm[b] - bm[a]).map(k => '• ' + h(k) + ': ' + bm[k]).join('\n') : '');
   notifyAdmins(text);
 }
 
@@ -286,6 +319,7 @@ function setup() {
   if (!rows('S').some(x => x[0] !== '')) {
     SEED.forEach((s, i) => sh('S').appendRow([i + 1, s.t, s.st, s.c, s.r, s.why, s.pre.join('\n'), s.fix.join('\n')]));
   }
+  seedMakers();
 
   const folder = (key, name) => {
     let id = p.getProperty(key);
@@ -317,9 +351,15 @@ function heads(ss) {
   });
 }
 
+/** Стартовий список виробників, лише якщо аркуш порожній. */
+function seedMakers() {
+  if (!makers().length) MAKERS0.forEach(n => sh('M').appendRow([n, 'так']));
+}
+
 /** Додає в базу рішень стартові рішення, яких там ще немає (за назвою). Нічого не видаляє. */
 function onovyty() {
   heads(book());
+  seedMakers();
   const have = sols().map(x => x.t);
   let n = nextId('S'), added = 0;
   SEED.forEach(s => {
@@ -327,7 +367,7 @@ function onovyty() {
     sh('S').appendRow([n++, s.t, s.st, s.c, s.r, s.why, s.pre.join('\n'), s.fix.join('\n')]);
     added++;
   });
-  Logger.log('Готово. Стовпці оновлено. Додано нових рішень: ' + added);
+  Logger.log('Готово. Стовпці й аркуш «Виробники» оновлено. Додано нових рішень: ' + added);
 }
 
 /* ---------- Стартова база рішень ---------- */
