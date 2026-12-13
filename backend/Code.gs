@@ -15,6 +15,9 @@
  * Решту (SHEET_ID, папки) функція setup() заповнить сама.
  */
 
+/** Версія коду сервера. Мінідодаток показує попередження, якщо вона застаріла. */
+const VERSION = '0.8';
+
 const SHEETS = {
   E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено', 'Види втрат (Lean)', 'Хто виготовляв', 'Зараховано', 'Чому не зараховано', 'Виявлено до клієнта'] },
   S: { name: 'Рішення', head: ['ID', 'Назва', 'Етап', 'Що не так', 'Ділянка', 'Чому стається', 'Як уникнути', 'Що робити, якщо сталося', 'Автор ID', 'Автор', 'Додано', 'Спрацювало'] },
@@ -128,7 +131,7 @@ function route(b, me) {
   const adm = hasRole(me.role, ADMIN);
   const need = () => { if (!adm) throw new Error('Доступно лише адміністратору.'); };
   switch (b.action) {
-    case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [], makers: makers().filter(m => adm || m.on), rates: rates() };
+    case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [], makers: makers().filter(m => adm || m.on), rates: rates(), version: VERSION };
     case 'add': return add(b, me);
     case 'update': need(); return update(b);
     case 'addSol': need(); return addSol(b);

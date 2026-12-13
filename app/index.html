@@ -110,6 +110,7 @@ nav button[aria-current=page]{color:var(--red)}
 .btn[disabled]{opacity:.6;cursor:wait}
 .person{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .person .two{margin-top:8px}
+.box.warn{background:var(--redbg);color:var(--ink);margin:0 0 14px;border:1px solid var(--red)}
 .tag.okt{background:var(--grnbg);color:var(--grn)}
 .chk{display:flex;align-items:center;gap:10px;margin:12px 0 0;min-height:44px;font-size:15px}
 .chk input{width:22px;height:22px;accent-color:var(--red)}
@@ -167,6 +168,7 @@ const FIXED_API='https://script.google.com/macros/s/AKfycbzyv_mt23sIhePIesOuAjgk
 let API=FIXED_API||qp.get('api');
 try{if(!FIXED_API){if(API)localStorage.setItem('mh-api',API);else API=localStorage.getItem('mh-api')}}catch(e){}
 
+const NEED_SERVER='0.8';let srv='';
 let me=null,errs=[],sols=[],users=[],makers=[],rates={record:50,early:50,sol:200,worked:300,limit:10},payYm='';
 let held=null,adLs=[],tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[],ls:[]},busy=false;
 const rolesOf=v=>String(v||'').split(',').map(x=>x.trim()).filter(Boolean);
@@ -192,7 +194,7 @@ async function load(){
   setWho();
   if(me.status!=='Активний'){$('ttl').textContent='Журнал помилок';$('subt').textContent='';
    screen(me.status==='Заблокований'?'Доступ закрито':'Заявку надіслано',me.status==='Заблокований'?'Зверніться до адміністратора.':'Адміністратор отримав сповіщення. Коли він призначить вам роль, бот напише в цей чат.');return}
-  errs=j.errors||[];sols=j.sols||[];users=j.users||[];makers=j.makers||[];if(j.rates)rates=j.rates;
+  errs=j.errors||[];sols=j.sols||[];users=j.users||[];makers=j.makers||[];if(j.rates)rates=j.rates;srv=j.version||'';
   try{if(tg.requestWriteAccess&&!localStorage.getItem('mh-wa')){localStorage.setItem('mh-wa','1');tg.requestWriteAccess()}}catch(e){}
   render()}
  catch(e){screen('Не вдалося завантажити',e.message);diag(e)}}
@@ -203,7 +205,7 @@ function diag(e){const m=(API||'').match(/\/macros\/s\/([^/]+)\/(\w+)/);
  b.onclick=()=>{try{tg.openLink(API)}catch(x){location.href=API}};
  const sc=document.querySelector('.screen');if(sc){sc.appendChild(d);sc.appendChild(b)}}
 function setWho(){$('who').innerHTML=`<b>${esc(me.name)}</b>${me.role?' · '+esc(rolesOf(me.role).map(r=>r==='Адмін'?'адмін':r.toLowerCase()).join(', ')):''}`}
-async function refresh(){const j=await api('init');if(j.me){me=j.me;setWho()}errs=j.errors||[];sols=j.sols||[];users=j.users||[];makers=j.makers||[];if(j.rates)rates=j.rates}
+async function refresh(){const j=await api('init');if(j.me){me=j.me;setWho()}errs=j.errors||[];sols=j.sols||[];users=j.users||[];makers=j.makers||[];if(j.rates)rates=j.rates;srv=j.version||''}
 
 const HEAD={new:['Нова помилка','Записати займає хвилину'],log:['Журнал помилок','Усі помилки команди'],sol:['Рішення','Як уникнути і що робити'],sum:['Огляд','Скільки коштують помилки'],ppl:['Люди','Доступ, ролі, виробники']};
 const IC={new:'<path d="M12 5v14M5 12h14"/>',log:'<path d="M4 6h16M4 12h16M4 18h10"/>',sol:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',sum:'<path d="M5 20V10M12 20V4M19 20v-7"/>',ppl:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>'};
@@ -281,7 +283,7 @@ ppl:()=>{const ord={'Очікує':0,'Активний':1,'Заблокован�
 function render(){
  $('ttl').textContent=HEAD[tab][0];$('subt').textContent=HEAD[tab][1];
  $('nav').innerHTML=TABS().map(([k,n])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}><svg viewBox="0 0 24 24">${IC[k]}</svg>${n}${k==='ppl'&&waiting()?` (${waiting()})`:''}</button>`).join('');
- $('main').innerHTML=V[tab]();
+ $('main').innerHTML=(isAdm()&&srv!==NEED_SERVER?`<div class="box warn"><b>Сервер працює на старій версії коду${srv?' ('+esc(srv)+')':''}.</b> Потрібна ${NEED_SERVER}. Apps Script → Ввести в дію → Керувати введеннями в дію → ✏️ → Нова версія → Ввести в дію.</div>`:'')+V[tab]();
  const qi=$('q'),qsi=$('qs');
  if(qi)qi.oninput=e=>{q=e.target.value;render();const n=$('q');n.focus();n.setSelectionRange(q.length,q.length)};
  if(qsi)qsi.oninput=e=>{qs=e.target.value;render();const n=$('qs');n.focus();n.setSelectionRange(qs.length,qs.length)};
