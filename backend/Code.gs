@@ -16,8 +16,8 @@
  */
 
 const SHEETS = {
-  E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено', 'Види втрат (Lean)', 'Хто виготовляв'] },
-  S: { name: 'Рішення', head: ['ID', 'Назва', 'Етап', 'Що не так', 'Ділянка', 'Чому стається', 'Як уникнути', 'Що робити, якщо сталося'] },
+  E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено', 'Види втрат (Lean)', 'Хто виготовляв', 'Зараховано', 'Чому не зараховано', 'Виявлено до клієнта'] },
+  S: { name: 'Рішення', head: ['ID', 'Назва', 'Етап', 'Що не так', 'Ділянка', 'Чому стається', 'Як уникнути', 'Що робити, якщо сталося', 'Автор ID', 'Автор', 'Додано', 'Спрацювало'] },
   U: { name: 'Люди', head: ['Telegram ID', "Ім'я", 'Username', 'Роль', 'Статус', 'Додано'] },
   M: { name: 'Виробники', head: ['Назва', 'Активний'] }
 };
@@ -29,6 +29,12 @@ const OUTSIDE = 'Сторонній виробник';
 const AREAS = ROLES.concat(OUTSIDE);
 const OWN = 'Власний цех';
 const MAKERS0 = ['Віяр', 'Фурні', 'Неском'];
+/** Винагороди, грн. Змінити можна у властивостях скрипта: RATE_RECORD, RATE_EARLY, RATE_SOL, RATE_WORKED, RECORD_LIMIT. */
+function rates() {
+  const g = (k, d) => { const v = Number(P().getProperty(k)); return isFinite(v) && P().getProperty(k) !== null && P().getProperty(k) !== '' ? v : d; };
+  return { record: g('RATE_RECORD', 50), early: g('RATE_EARLY', 50), sol: g('RATE_SOL', 200), worked: g('RATE_WORKED', 300), limit: g('RECORD_LIMIT', 10) };
+}
+const ymd = d => d instanceof Date ? Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(d || '').slice(0, 10);
 function makers() {
   return rows('M').filter(x => String(x[0]).trim() !== '').map(x => ({ n: String(x[0]).trim(), on: x[1] !== false && String(x[1]).toLowerCase() !== 'ні' && String(x[1]).toLowerCase() !== 'false' }));
 }
@@ -122,12 +128,13 @@ function route(b, me) {
   const adm = hasRole(me.role, ADMIN);
   const need = () => { if (!adm) throw new Error('Доступно лише адміністратору.'); };
   switch (b.action) {
-    case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [], makers: makers().filter(m => adm || m.on) };
+    case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [], makers: makers().filter(m => adm || m.on), rates: rates() };
     case 'add': return add(b, me);
     case 'update': need(); return update(b);
     case 'addSol': need(); return addSol(b);
     case 'setUser': need(); return setUser(b, me);
     case 'setMaker': need(); return setMaker(b);
+    case 'updSol': need(); return updSol(b);
   }
   throw new Error('Невідома дія.');
 }
@@ -144,12 +151,13 @@ function errors(adm) {
     ph: String(x[9]).split(',').filter(Boolean),
     s: String(x[10] || 'Нова'),
     cost: adm && x[11] !== '' ? Number(x[11]) : null,
-    cause: String(x[12]), sol: x[13] === '' ? null : +x[13], ls: losses(x[15]), mk: String(x[16] || '') || OWN
+    cause: String(x[12]), sol: x[13] === '' ? null : +x[13], ls: losses(x[15]), mk: String(x[16] || '') || OWN,
+    cr: String(x[17] || ''), crWhy: String(x[18] || ''), early: String(x[19]) === 'так'
   }));
 }
 
 function sols() {
-  return rows('S').filter(x => x[0] !== '').map(x => ({ id: +x[0], t: String(x[1]), st: String(x[2]), c: String(x[3]), r: String(x[4]), why: String(x[5]), pre: lines(x[6]), fix: lines(x[7]) }));
+  return rows('S').filter(x => x[0] !== '').map(x => ({ id: +x[0], t: String(x[1]), st: String(x[2]), c: String(x[3]), r: String(x[4]), why: String(x[5]), pre: lines(x[6]), fix: lines(x[7]), auId: String(x[8] || ''), au: String(x[9] || ''), added: ymd(x[10]), worked: ymd(x[11]) }));
 }
 
 function users() {
@@ -188,6 +196,13 @@ function update(b) {
   const st = STATUSES.indexOf(b.s) >= 0 ? b.s : old[10];
   const sol = b.sol ? +b.sol : '';
   sh('E').getRange(i + 2, 11, 1, 7).setValues([[st, cost, clean(b.cause, 500), sol, new Date(), b.ls ? losses(b.ls).join(', ') : old[15], b.mk !== undefined ? maker(b.mk, old[16] || OWN) : (old[16] || OWN)]]);
+  const cr = b.cr === 'так' || b.cr === 'ні' || b.cr === '' ? b.cr : String(old[17] || '');
+  const early = b.early === undefined ? String(old[19] || '') : (b.early ? 'так' : '');
+  sh('E').getRange(i + 2, 18, 1, 3).setValues([[cr, cr === 'ні' ? clean(b.crWhy, 300) : '', early]]);
+  if (cr === 'так' && String(old[17]) !== 'так') {
+    const R = rates(), sum = R.record + (early ? R.early : 0);
+    send(old[7], '👍 Ваш запис № ' + old[0] + ' (' + h(old[2]) + ') зараховано: <b>+' + sum + ' грн</b>. Дякуємо, що не мовчите!');
+  }
   let sent = 0;
   if (sol && String(sol) !== String(old[13])) sent = lesson(old, sol);
   return { ok: true, sent: sent };
@@ -199,8 +214,27 @@ function addSol(b) {
   const fix = (b.fix || []).map(s => clean(s, 300)).filter(Boolean);
   if (!t || !pre.length || !fix.length || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || AREAS.indexOf(b.r) < 0) throw new Error('Заповніть назву, етап, категорію, ділянку і хоча б по одному пункту.');
   const id = nextId('S');
-  sh('S').appendRow([id, t, b.st, b.c, b.r, clean(b.why, 500), pre.join('\n'), fix.join('\n')]);
+  const au = b.auId ? users().find(u => u.id === String(b.auId)) : null;
+  sh('S').appendRow([id, t, b.st, b.c, b.r, clean(b.why, 500), pre.join('\n'), fix.join('\n'), au ? au.id : '', au ? clean(au.name, 80) : '', new Date(), '']);
+  if (au) send(au.id, '💡 Ваше рішення «' + h(t) + '» додано в базу: <b>+' + rates().sol + ' грн</b>. Якщо помилка не повториться 3 місяці — ще +' + rates().worked + ' грн.');
   return { id: id };
+}
+
+/** Автор рішення і позначка «Спрацювало» (помилка не повторилась 3 місяці). */
+function updSol(b) {
+  const r = rows('S');
+  const i = r.findIndex(x => +x[0] === +b.id);
+  if (i < 0) throw new Error('Рішення не знайдено.');
+  const old = r[i];
+  let auId = old[8], au = old[9];
+  if (b.auId !== undefined) {
+    const u = b.auId ? users().find(x => x.id === String(b.auId)) : null;
+    auId = u ? u.id : ''; au = u ? clean(u.name, 80) : '';
+  }
+  const worked = b.worked === undefined ? old[11] : (b.worked ? (old[11] || new Date()) : '');
+  sh('S').getRange(i + 2, 9, 1, 4).setValues([[auId, au, old[10] || new Date(), worked]]);
+  if (b.worked && !old[11] && auId) send(auId, '🏆 Ваше рішення «' + h(old[1]) + '» спрацювало — помилка не повторюється: <b>+' + rates().worked + ' грн</b>.');
+  return { ok: true };
 }
 
 /** Додати виробника або змінити, чи показувати його у формі. Перейменування — прямо в таблиці. */

@@ -110,6 +110,9 @@ nav button[aria-current=page]{color:var(--red)}
 .btn[disabled]{opacity:.6;cursor:wait}
 .person{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .person .two{margin-top:8px}
+.tag.okt{background:var(--grnbg);color:var(--grn)}
+.chk{display:flex;align-items:center;gap:10px;margin:12px 0 0;min-height:44px;font-size:15px}
+.chk input{width:22px;height:22px;accent-color:var(--red)}
 .tag.mk{background:var(--ink);color:var(--bg)}
 .tag.lean{background:var(--ambbg);color:var(--amb)}
 .row .linkbtn{padding:10px 0 4px;margin-top:6px}
@@ -164,7 +167,7 @@ const FIXED_API='https://script.google.com/macros/s/AKfycbzyv_mt23sIhePIesOuAjgk
 let API=FIXED_API||qp.get('api');
 try{if(!FIXED_API){if(API)localStorage.setItem('mh-api',API);else API=localStorage.getItem('mh-api')}}catch(e){}
 
-let me=null,errs=[],sols=[],users=[],makers=[];
+let me=null,errs=[],sols=[],users=[],makers=[],rates={record:50,early:50,sol:200,worked:300,limit:10},payYm='';
 let held=null,adLs=[],tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[],ls:[]},busy=false;
 const rolesOf=v=>String(v||'').split(',').map(x=>x.trim()).filter(Boolean);
 const isAdm=()=>!!me&&rolesOf(me.role).includes('Адмін');
@@ -189,7 +192,7 @@ async function load(){
   setWho();
   if(me.status!=='Активний'){$('ttl').textContent='Журнал помилок';$('subt').textContent='';
    screen(me.status==='Заблокований'?'Доступ закрито':'Заявку надіслано',me.status==='Заблокований'?'Зверніться до адміністратора.':'Адміністратор отримав сповіщення. Коли він призначить вам роль, бот напише в цей чат.');return}
-  errs=j.errors||[];sols=j.sols||[];users=j.users||[];makers=j.makers||[];
+  errs=j.errors||[];sols=j.sols||[];users=j.users||[];makers=j.makers||[];if(j.rates)rates=j.rates;
   try{if(tg.requestWriteAccess&&!localStorage.getItem('mh-wa')){localStorage.setItem('mh-wa','1');tg.requestWriteAccess()}}catch(e){}
   render()}
  catch(e){screen('Не вдалося завантажити',e.message);diag(e)}}
@@ -200,7 +203,7 @@ function diag(e){const m=(API||'').match(/\/macros\/s\/([^/]+)\/(\w+)/);
  b.onclick=()=>{try{tg.openLink(API)}catch(x){location.href=API}};
  const sc=document.querySelector('.screen');if(sc){sc.appendChild(d);sc.appendChild(b)}}
 function setWho(){$('who').innerHTML=`<b>${esc(me.name)}</b>${me.role?' · '+esc(rolesOf(me.role).map(r=>r==='Адмін'?'адмін':r.toLowerCase()).join(', ')):''}`}
-async function refresh(){const j=await api('init');if(j.me){me=j.me;setWho()}errs=j.errors||[];sols=j.sols||[];users=j.users||[];makers=j.makers||[]}
+async function refresh(){const j=await api('init');if(j.me){me=j.me;setWho()}errs=j.errors||[];sols=j.sols||[];users=j.users||[];makers=j.makers||[];if(j.rates)rates=j.rates}
 
 const HEAD={new:['Нова помилка','Записати займає хвилину'],log:['Журнал помилок','Усі помилки команди'],sol:['Рішення','Як уникнути і що робити'],sum:['Огляд','Скільки коштують помилки'],ppl:['Люди','Доступ, ролі, виробники']};
 const IC={new:'<path d="M12 5v14M5 12h14"/>',log:'<path d="M4 6h16M4 12h16M4 18h10"/>',sol:'<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',sum:'<path d="M5 20V10M12 20V4M19 20v-7"/>',ppl:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>'};
@@ -214,13 +217,16 @@ const waiting=()=>users.filter(u=>u.status==='Очікує').length;
 function card(e){
  return `<div class="card ${e.s==='Розібрано'?'ok':e.s==='На розборі'?'rev':''}" data-err="${e.id}" tabindex="0" role="button"><div class="row"><span class="no">№ ${e.id}</span><span class="st ${SCLS[e.s]||'new'}">${esc(e.s)}</span></div>
  <div class="meta">${fdate(e.d)} · ${esc(e.o)}</div><p class="desc">${esc(e.tx)}</p>
- <div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span>${e.mk&&e.mk!==OWN?`<span class="tag mk">${esc(e.mk)}</span>`:''}${(e.ls||[]).map(l=>`<span class="tag lean">${esc(l)}</span>`).join('')}${e.ph.length?`<span class="tag">Фото: ${e.ph.length}</span>`:''}${isAdm()?`<span class="tag"><b>${money(e.cost)}</b></span>`:''}</div></div>`}
-function solCard(s){const n=reps(s.id);
+ <div class="tags"><span class="tag">${esc(e.st)}</span><span class="tag">${esc(e.c)}</span><span class="tag">${esc(e.r)}</span>${e.mk&&e.mk!==OWN?`<span class="tag mk">${esc(e.mk)}</span>`:''}${(e.ls||[]).map(l=>`<span class="tag lean">${esc(l)}</span>`).join('')}${e.ph.length?`<span class="tag">Фото: ${e.ph.length}</span>`:''}${isAdm()?`<span class="tag"><b>${money(e.cost)}</b></span>`:''}${(isAdm()||e.byId===me.id)&&e.cr?`<span class="tag ${e.cr==='так'?'okt':''}">${e.cr==='так'?'Зараховано':'Не зараховано'}</span>`:''}</div></div>`}
+function solCard(s,ctl){const n=reps(s.id);
  return `<div class="sol"><div class="row"><h3>${esc(s.t)}</h3>${n?`<span class="rep">${n}×</span>`:''}</div>
- <div class="meta">${esc(s.st)} · ${esc(s.c)} · ${esc(s.r)}</div>
+ <div class="meta">${esc(s.st)} · ${esc(s.c)} · ${esc(s.r)}${s.au?` · автор: ${esc(s.au)}`:''}${s.worked?' · <b>спрацювало</b>':''}</div>
  ${s.why?`<h4>Чому стається</h4><div>${esc(s.why)}</div>`:''}
  <h4>Як уникнути</h4><ol>${s.pre.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
- <h4>Якщо вже сталося</h4><ol>${s.fix.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></div>`}
+ <h4>Якщо вже сталося</h4><ol>${s.fix.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
+ ${ctl&&isAdm()?`<div class="adm" style="margin-top:12px"><p>Винагорода (лише для адміністратора)</p><label class="l" for="sau${s.id}">Автор рішення</label><select class="f" id="sau${s.id}" data-sau="${s.id}">${authorOpts(s.auId)}</select>
+  <button class="linkbtn" data-sw="${s.id}" data-v="${s.worked?'0':'1'}">${s.worked?'Скасувати «спрацювало»':`Спрацювало: помилка не повторилась 3 міс. (+${rates.worked} грн автору)`}</button></div>`:''}</div>`}
+const authorOpts=cur=>`<option value="">— без автора —</option>`+users.filter(u=>u.status==='Активний'||u.id===cur).map(u=>`<option value="${esc(u.id)}" ${u.id===cur?'selected':''}>${esc(u.name)}</option>`).join('');
 
 const V={
 new:()=>`<form id="fm">
@@ -238,11 +244,12 @@ new:()=>`<form id="fm">
  <div style="margin-top:22px"><button class="btn" type="submit" id="go">Записати помилку</button></div></form>`,
 log:()=>{const mine=fRole==='Мої';
  const list=errs.filter(e=>(fRole==='Усі'||(mine?(e.byId===me.id||rolesOf(me.role).includes(e.r)):e.r===fRole))&&(!q||(e.tx+' '+e.o+' '+e.c+' '+e.id).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.id-a.id);
- return `<input type="search" id="q" placeholder="Пошук: замовлення, опис, номер" value="${esc(q)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі','Мої',...AREAS],fRole,'fr')}</div>
+ const my=pay(ymNow()).find(p=>p.id===me.id);
+ return `${my&&my.sum?`<div class="box" style="margin:0 0 12px">Ваші винагороди цього місяця: <b>${money(my.sum)}</b> · записів зараховано: ${my.rec}${my.sols?` · рішень: ${my.sols}`:''}</div>`:''}<input type="search" id="q" placeholder="Пошук: замовлення, опис, номер" value="${esc(q)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі','Мої',...AREAS],fRole,'fr')}</div>
  ${list.map(card).join('')||`<p class="empty">${errs.length?'Нічого не знайдено':'Помилок ще немає. Перша запишеться у вкладці «Нова».'}</p>`}`},
 sol:()=>{const l=sols.filter(s=>(fSol==='Усі'||s.r===fSol)&&(!qs||(s.t+' '+s.c+' '+s.why+' '+s.st).toLowerCase().includes(qs.toLowerCase()))).sort((a,b)=>reps(b.id)-reps(a.id));
  return `<input type="search" id="qs" placeholder="Пошук: кромка, плінтус, петля" value="${esc(qs)}"><div class="scrollx" style="margin:12px 0">${chips(['Усі',...ROLES],fSol,'fs')}</div>
- <button class="btn sec" data-lean="1" style="margin-bottom:12px">8 видів втрат — пам'ятка</button>${isAdm()?'<button class="btn sec" id="ns" style="margin-bottom:12px">＋ Нове рішення</button>':''}${l.map(solCard).join('')||'<p class="empty">Нічого не знайдено</p>'}`},
+ <button class="btn sec" data-lean="1" style="margin-bottom:12px">8 видів втрат — пам'ятка</button>${isAdm()?'<button class="btn sec" id="ns" style="margin-bottom:12px">＋ Нове рішення</button>':''}${l.map(x=>solCard(x,true)).join('')||'<p class="empty">Нічого не знайдено</p>'}`},
 sum:()=>{const t=new Date();t.setDate(t.getDate()-30);const from=ymd(t);
  const m=errs.filter(e=>e.d>=from);const tot=m.reduce((a,e)=>a+(e.cost||0),0);const done=m.filter(e=>e.s==='Розібрано').length;
  const grp=(key,arr0)=>{const arr=key==='r'?AREAS:arr0;return grp0(key,arr)};const grp0=(key,arr)=>{const r=arr.map(k=>{const g=m.filter(e=>e[key]===k);return[k,g.reduce((a,e)=>a+(e.cost||0),0),g.length]}).filter(x=>x[2]);const mx=Math.max(1,...r.map(x=>x[1]));
@@ -258,7 +265,7 @@ sum:()=>{const t=new Date();t.setDate(t.getDate()-30);const from=ymd(t);
  <h2>Втрати за видами Lean</h2><div class="bars">${(()=>{const r=LOSSES.map(k=>{const g=m.filter(e=>(e.ls||[]).includes(k));return[k,g.reduce((a,e)=>a+(e.cost||0),0),g.length]}).filter(x=>x[2]);const mx=Math.max(1,...r.map(x=>x[1]));
   return r.sort((a,b)=>b[1]-a[1]||b[2]-a[2]).map(x=>`<div class="bar alt"><span>${esc(x[0])}</span><i style="width:${Math.max(2,x[1]/mx*100)}%"></i><em>${money(x[1])} · ${x[2]}</em></div>`).join('')||'<p class="meta">Ще не позначено жодної втрати</p>'})()}</div>
  <p class="hint" style="margin:-10px 0 22px">Помилка з кількома видами втрат враховується в кожному з них. Без виду: ${m.filter(e=>!(e.ls||[]).length).length}.</p>
- <h2>Що повторюється</h2>${top.map(([s,n])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(s.t)}</span><span class="rep">${n}×</span></div>`).join('')||'<p class="meta">Поки нічого не повторюється</p>'}`},
+ <h2>Що повторюється</h2>${top.map(([s,n])=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span>${esc(s.t)}</span><span class="rep">${n}×</span></div>`).join('')||'<p class="meta">Поки нічого не повторюється</p>'}${payView()}`},
 ppl:()=>{const ord={'Очікує':0,'Активний':1,'Заблокований':2};
  return `<p class="hint" style="margin:0 0 12px">Нові працівники відкривають бота й натискають «Журнал». Тут вони з'являються зі статусом «Очікує»: оберіть одну або кілька ролей — доступ відкриється одразу. Зміни зберігаються автоматично.</p>
  ${users.slice().sort((a,b)=>ord[a.status]-ord[b.status]).map(u=>`<div class="person"><div class="row"><b>${esc(u.name)}</b><span class="st ${u.status==='Активний'?'ok':u.status==='Очікує'?'rev':'new'}">${esc(u.status)}</span></div>
@@ -319,6 +326,9 @@ function openErr(id){
   <div class="two"><div><label class="l" for="ec">Вартість, грн</label><input type="number" id="ec" inputmode="numeric" min="0" value="${e.cost??''}" placeholder="0"></div>
   <div><label class="l" for="es">Статус</label><select class="f" id="es">${opts(STATUSES,e.s)}</select></div></div>
   <label class="l" for="ecs">Справжня причина</label><input type="text" id="ecs" maxlength="500" value="${esc(e.cause)}" placeholder="Чому так сталося">
+  <label class="l" for="ecr">Винагорода за запис (${rates.record} грн)</label><select class="f" id="ecr"><option value="" ${!e.cr?'selected':''}>— ще не вирішено —</option><option value="так" ${e.cr==='так'?'selected':''}>Зараховано</option><option value="ні" ${e.cr==='ні'?'selected':''}>Не зараховано</option></select>
+  <input type="text" id="ecrw" maxlength="300" value="${esc(e.crWhy)}" placeholder="Чому не зараховано (дублікат, дрібниця, немає фото…)" style="margin-top:8px;${e.cr==='ні'?'':'display:none'}">
+  <label class="chk"><input type="checkbox" id="eel" ${e.early?'checked':''}> Виявлено до клієнта (+${rates.early} грн)</label>
   <label class="l" for="emk">Хто виготовляв / постачав</label><select class="f" id="emk">${opts([OWN,...new Set([...makers.map(m=>m.n),...(e.mk&&e.mk!==OWN?[e.mk]:[])])],e.mk||OWN)}</select>
   <label class="l">Вид втрати (Lean)</label><div class="chips" id="als">${LOSSES.map(x=>`<button type="button" class="chip" data-al="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join('')}</div>
   <label class="l" for="esl">Рішення з бази</label><select class="f" id="esl"><option value="">— не вибрано —</option>${sols.map(x=>`<option value="${x.id}" ${x.id===e.sol?'selected':''}>${esc(x.t)}</option>`).join('')}</select>
@@ -327,13 +337,14 @@ function openErr(id){
   <div style="margin-top:14px"><button class="btn" id="esv">Зберегти</button></div></div>`:''}
  <div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);
  $('cls').onclick=close;
- const nsl=$('nsl');if(nsl)nsl.onclick=()=>{held={id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,ls:adLs.slice(),mk:$('emk').value};solForm(Object.assign({},e,{cause:held.cause}))};
+ const nsl=$('nsl');if(nsl)nsl.onclick=()=>{held={id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,ls:adLs.slice(),mk:$('emk').value,cr:$('ecr').value,crWhy:$('ecrw').value,early:$('eel').checked};solForm(Object.assign({},e,{cause:held.cause}))};
  adLs=(e.ls||[]).slice();
- if(isAdm()&&held&&held.id===e.id){$('ec').value=held.cost;$('es').value=held.s;$('ecs').value=held.cause;adLs=held.ls;$('emk').value=held.mk;held=null}
+ if(isAdm()&&held&&held.id===e.id){$('ec').value=held.cost;$('es').value=held.s;$('ecs').value=held.cause;adLs=held.ls;$('emk').value=held.mk;$('ecr').value=held.cr;$('ecrw').value=held.crWhy;$('eel').checked=held.early;held=null}
+ if($('ecr'))$('ecr').onchange=()=>{$('ecrw').style.display=$('ecr').value==='ні'?'':'none'};if($('ecrw')&&$('ecr').value==='ні')$('ecrw').style.display='';
  const paintLs=()=>document.querySelectorAll('[data-al]').forEach(b=>b.setAttribute('aria-pressed',String(adLs.includes(b.dataset.al))));paintLs();
  document.querySelectorAll('[data-al]').forEach(b=>b.onclick=()=>{const v=b.dataset.al;adLs=adLs.includes(v)?adLs.filter(x=>x!==v):[...adLs,v];paintLs()});
  const sv=$('esv');if(sv)sv.onclick=async()=>{sv.disabled=true;sv.textContent='Зберігаю…';
-  try{const j=await api('update',{id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,ls:adLs,mk:$('emk').value,sol:$('esl').value});await refresh();close();render();
+  try{const j=await api('update',{id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,ls:adLs,mk:$('emk').value,cr:$('ecr').value,crWhy:$('ecrw').value,early:$('eel').checked,sol:$('esl').value});await refresh();close();render();
    toast(`№ ${e.id} збережено.`+(j.sent?` Пояснення надіслано в Telegram (отримувачів: ${j.sent}).`:''))}
   catch(x){toast('Не збережено: '+esc(x.message));sv.disabled=false;sv.textContent='Зберегти'}}}
 
@@ -343,6 +354,7 @@ function solForm(forErr){
  <label class="l" for="nt">Назва типової помилки</label><input type="text" id="nt" maxlength="200" placeholder="Наприклад: не врахований плінтус при замірі">
  <div class="two"><div><label class="l" for="nst">Етап</label><select class="f" id="nst">${opts(STAGES,st,'—')}</select></div><div><label class="l" for="nc">Що не так</label><select class="f" id="nc">${opts(CATS,c,'—')}</select></div></div>
  <label class="l" for="nr">Ділянка</label><select class="f" id="nr">${opts(AREAS,r,'—')}</select>
+ <label class="l" for="nau">Хто запропонував (автор, +${rates.sol} грн)</label><select class="f" id="nau">${authorOpts(forErr&&forErr.byId||'')}</select>
  <label class="l" for="nw">Чому стається</label><textarea id="nw" maxlength="500" style="min-height:70px">${esc(forErr?forErr.cause:'')}</textarea>
  <label class="l" for="np">Як уникнути</label><textarea id="np" placeholder="Кожен пункт з нового рядка"></textarea>
  <label class="l" for="nf">Що робити, якщо вже сталося</label><textarea id="nf" placeholder="Кожен крок з нового рядка"></textarea>
@@ -350,13 +362,41 @@ function solForm(forErr){
  <div style="margin-top:10px"><button class="btn sec" id="ncl">Скасувати</button></div>`);
  $('ncl').onclick=()=>forErr?openErr(forErr.id):close();
  $('nsv').onclick=async()=>{const b=$('nsv');const ln=id=>$(id).value.split('\n').map(s=>s.trim()).filter(Boolean);
-  const d={t:$('nt').value,st:$('nst').value,c:$('nc').value,r:$('nr').value,why:$('nw').value,pre:ln('np'),fix:ln('nf')};
+  const d={t:$('nt').value,st:$('nst').value,c:$('nc').value,r:$('nr').value,why:$('nw').value,pre:ln('np'),fix:ln('nf'),auId:$('nau').value};
   if(!d.t.trim()||!d.st||!d.c||!d.r||!d.pre.length||!d.fix.length){toast('Заповніть назву, етап, що не так, ділянку і хоча б по одному пункту.');return}
   b.disabled=true;b.textContent='Додаю…';
   try{const j=await api('addSol',d);await refresh();render();
    if(forErr){openErr(forErr.id);$('esl').value=String(j.id);toast('Рішення додано. Натисніть «Зберегти», щоб надіслати пояснення.')}else{close();toast('Рішення додано в базу.')}}
   catch(x){toast('Не додано: '+esc(x.message));b.disabled=false;b.textContent='Додати в базу'}}}
 
+const ymNow=()=>ymd(new Date()).slice(0,7);
+const ymPrev=()=>{const t=new Date();t.setDate(1);t.setMonth(t.getMonth()-1);return ymd(t).slice(0,7)};
+const ymName=ym=>{const[y,m]=ym.split('-').map(Number);return new Date(y,m-1,1).toLocaleDateString('uk-UA',{month:'long',year:'numeric'})};
+// Виплати за місяць: записи (з лімітом), виявлено до клієнта, рішення додані, рішення спрацювали
+function pay(ym){
+ const by={};const get=(id,name)=>by[id]=by[id]||{id,name:name||'—',rec:0,early:0,sols:0,worked:0,over:0,sum:0};
+ errs.filter(e=>e.cr==='так'&&e.d.slice(0,7)===ym).sort((a,b)=>a.id-b.id).forEach(e=>{const p=get(e.byId,e.by);if(p.rec<rates.limit){p.rec++;if(e.early)p.early++}else p.over++});
+ sols.filter(s=>s.auId).forEach(s=>{if(s.added.slice(0,7)===ym)get(s.auId,s.au).sols++;if(s.worked.slice(0,7)===ym)get(s.auId,s.au).worked++});
+ const names=Object.fromEntries(users.map(u=>[u.id,u.name]));
+ return Object.values(by).map(p=>(p.name=names[p.id]||p.name,p.sum=p.rec*rates.record+p.early*rates.early+p.sols*rates.sol+p.worked*rates.worked,p)).filter(p=>p.sum||p.over).sort((a,b)=>b.sum-a.sum)}
+function payView(){
+ if(!payYm)payYm=ymNow();const list=pay(payYm),tot=list.reduce((a,p)=>a+p.sum,0);
+ const pend=errs.filter(e=>!e.cr&&e.d.slice(0,7)===payYm).length;
+ return `<h2 style="margin-top:22px">Виплати за ${esc(ymName(payYm))}</h2>
+ <div class="scrollx" style="margin:0 0 12px">${[ymNow(),ymPrev()].map(m=>`<button type="button" class="chip" data-pym="${m}" aria-pressed="${m===payYm}">${esc(ymName(m))}</button>`).join('')}</div>
+ ${pend?`<div class="box" style="margin:0 0 12px">${pend} записів цього місяця ще без рішення «Зараховано / Не зараховано».</div>`:''}
+ ${list.map(p=>`<div class="person"><div class="row"><b>${esc(p.name)}</b><b style="font:700 18px Unbounded,sans-serif;white-space:nowrap">${money(p.sum)}</b></div>
+  <div class="meta">Записи: ${p.rec} × ${rates.record}${p.early?` · до клієнта: ${p.early} × ${rates.early}`:''}${p.sols?` · рішення: ${p.sols} × ${rates.sol}`:''}${p.worked?` · спрацювало: ${p.worked} × ${rates.worked}`:''}${p.over?` · понад ліміт ${rates.limit}: ${p.over} (не оплачуються)`:''}</div></div>`).join('')||'<p class="meta">Цього місяця ще нічого не зараховано.</p>'}
+ ${list.length?`<div class="row" style="padding:10px 0"><b>Разом</b><b>${money(tot)}</b></div><button class="btn sec" id="pcopy">Скопіювати для відомості</button>`:''}
+ <p class="hint">Ставки: запис ${rates.record} грн (до ${rates.limit} на місяць), виявлено до клієнта +${rates.early}, рішення ${rates.sol}, спрацювало +${rates.worked}.</p>`}
+document.addEventListener('click',async e=>{
+ const t=e.target.closest('[data-pym],#pcopy,[data-sw]');if(!t)return;
+ if(t.dataset.pym){payYm=t.dataset.pym;render()}
+ else if(t.id==='pcopy'){const l=pay(payYm);const txt=`Винагороди за журнал помилок, ${ymName(payYm)}\n`+l.map(p=>`${p.name}: ${p.sum} грн`).join('\n')+`\nРазом: ${l.reduce((a,p)=>a+p.sum,0)} грн`;
+  try{await navigator.clipboard.writeText(txt);toast('Скопійовано.')}catch(x){openSheet(`<h2>Звіт</h2><textarea style="min-height:200px">${esc(txt)}</textarea><div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);$('cls').onclick=close}}
+ else if(t.dataset.sw){try{await api('updSol',{id:+t.dataset.sw,worked:t.dataset.v==='1'});await refresh();render();toast('Збережено.')}catch(x){toast('Не збережено: '+esc(x.message))}}});
+document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset.sau)return;
+ try{await api('updSol',{id:+t.dataset.sau,auId:t.value});await refresh();render();toast('Автора збережено.')}catch(x){toast('Не збережено: '+esc(x.message))}});
 function showLean(){
  openSheet(`<h2>8 видів втрат</h2>
  <p style="margin:0 0 12px"><b>Втрата — це будь-яка дія, матеріал чи час, за які клієнт не платить і які не роблять меблі кращими для нього.</b></p>
