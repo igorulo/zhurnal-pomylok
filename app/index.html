@@ -168,7 +168,7 @@ const FIXED_API='https://script.google.com/macros/s/AKfycbzyv_mt23sIhePIesOuAjgk
 let API=FIXED_API||qp.get('api');
 try{if(!FIXED_API){if(API)localStorage.setItem('mh-api',API);else API=localStorage.getItem('mh-api')}}catch(e){}
 
-const NEED_SERVER='0.8';let srv='';
+const NEED_SERVER='0.9';let srv='';
 let me=null,errs=[],sols=[],users=[],makers=[],rates={record:50,early:50,sol:200,worked:300,limit:10},payYm='';
 let held=null,adLs=[],tab='new',fRole='Усі',fSol='Усі',q='',qs='',draft={st:'',c:'',ph:[],ls:[]},busy=false;
 const rolesOf=v=>String(v||'').split(',').map(x=>x.trim()).filter(Boolean);
@@ -241,9 +241,10 @@ new:()=>`<form id="fm">
  <label class="l" for="r">Чия ділянка</label><select class="f" id="r">${opts(AREAS,draft.r||areaOf(draft.st,draft.mk)||'',draft.st?null:'— оберіть етап або ділянку —')}</select>
  <p class="hint">Підставляється за етапом. Це не пошук винних, а адреса, куди піде пояснення.</p>
  <label class="l" for="tx">Опис</label><textarea id="tx" maxlength="2000" placeholder="Що побачили і що вже зробили на місці">${esc(draft.tx||'')}</textarea>
- <label class="l">Фото</label><div class="photos">${draft.ph.map((u,i)=>`<span class="del"><img src="${u}" alt="Фото ${i+1}"><button type="button" data-rm="${i}" aria-label="Прибрати фото">×</button></span>`).join('')}${draft.ph.length<6?'<label class="add" aria-label="Додати фото">+<input type="file" id="ph" accept="image/*" multiple></label>':''}</div>
+ <label class="l">Фото</label><div class="photos">${draft.ph.map((u,i)=>`<span class="del"><img src="${/^data:/.test(u)?u:thumb(u)}" alt="Фото ${i+1}"><button type="button" data-rm="${i}" aria-label="Прибрати фото">×</button></span>`).join('')}${draft.ph.length<6?'<label class="add" aria-label="Додати фото">+<input type="file" id="ph" accept="image/*" multiple></label>':''}</div>
  <p class="hint">До 6 фото. Можна зняти камерою або вибрати з галереї.</p>
- <div style="margin-top:22px"><button class="btn" type="submit" id="go">Записати помилку</button></div></form>`,
+ <div style="margin-top:22px"><button class="btn" type="submit" id="go">${draft.editId?'Зберегти зміни':'Записати помилку'}</button></div>
+ ${draft.editId?'<div style="margin-top:10px"><button class="btn sec" type="button" id="ecancel">Скасувати редагування</button></div>':''}</form>`,
 log:()=>{const mine=fRole==='Мої';
  const list=errs.filter(e=>(fRole==='Усі'||(mine?(e.byId===me.id||rolesOf(me.role).includes(e.r)):e.r===fRole))&&(!q||(e.tx+' '+e.o+' '+e.c+' '+e.id).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.id-a.id);
  const my=pay(ymNow()).find(p=>p.id===me.id);
@@ -281,7 +282,7 @@ ppl:()=>{const ord={'Очікує':0,'Активний':1,'Заблокован�
 };
 
 function render(){
- $('ttl').textContent=HEAD[tab][0];$('subt').textContent=HEAD[tab][1];
+ const ed=tab==='new'&&draft.editId;$('ttl').textContent=ed?'Редагування № '+draft.editId:HEAD[tab][0];$('subt').textContent=ed?'Можна змінити все, поки запис не взято в роботу':HEAD[tab][1];
  $('nav').innerHTML=TABS().map(([k,n])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}><svg viewBox="0 0 24 24">${IC[k]}</svg>${n}${k==='ppl'&&waiting()?` (${waiting()})`:''}</button>`).join('');
  $('main').innerHTML=(isAdm()&&srv!==NEED_SERVER?`<div class="box warn"><b>Сервер працює на старій версії коду${srv?' ('+esc(srv)+')':''}.</b> Потрібна ${NEED_SERVER}. Apps Script → Ввести в дію → Керувати введеннями в дію → ✏️ → Нова версія → Ввести в дію.</div>`:'')+V[tab]();
  const qi=$('q'),qsi=$('qs');
@@ -299,9 +300,14 @@ function bindForm(fm){
  fm.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{keep();draft.ph.splice(+b.dataset.rm,1);render()});
  const ph=$('ph');if(ph)ph.onchange=async e=>{keep();const files=[...e.target.files].slice(0,6-draft.ph.length);
   for(const f of files){try{draft.ph.push(await shrink(f))}catch(x){toast('Не вдалося прочитати одне з фото.')}}render()};
+ const ec=$('ecancel');if(ec)ec.onclick=()=>{draft={st:'',c:'',ph:[],ls:[]};tab='log';render()};
  fm.onsubmit=async ev=>{ev.preventDefault();if(busy)return;keep();
   if(!draft.o.trim()||!draft.st||!draft.c||!draft.r||!draft.tx.trim()){toast('Заповніть замовлення, етап, що не так, ділянку й опис.');return}
   busy=true;const go=$('go');go.disabled=true;go.textContent='Надсилаю…';
+  if(draft.editId){try{await api('edit',{id:draft.editId,o:draft.o,st:draft.st,c:draft.c,r:draft.r,tx:draft.tx,ls:draft.ls||[],mk:draft.mk||OWN,photos:draft.ph});
+    const id=draft.editId;draft={st:'',c:'',ph:[],ls:[]};await refresh().catch(()=>{});tab='log';render();toast(`Запис № ${esc(id)} оновлено.`)}
+   catch(e){toast('Не збережено: '+esc(e.message));go.disabled=false;go.textContent='Зберегти зміни'}
+   finally{busy=false}return}
   try{const j=await api('add',{o:draft.o,st:draft.st,c:draft.c,r:draft.r,tx:draft.tx,ls:draft.ls||[],mk:draft.mk||OWN,photos:draft.ph});
    const match=sols.find(s=>s.c===draft.c&&s.st===draft.st)||sols.find(s=>s.c===draft.c);
    draft={st:'',c:'',ph:[],ls:[]};await refresh().catch(()=>{});render();
@@ -315,6 +321,7 @@ function shrink(file){return new Promise((res,rej)=>{const img=new Image();img.o
 function openSheet(html){$('sheetIn').innerHTML='<div class="grab"></div>'+html;$('sheet').classList.add('on');$('sheetIn').scrollTop=0;tg&&tg.BackButton&&tg.BackButton.show()}
 function close(){$('sheet').classList.remove('on');tg&&tg.BackButton&&tg.BackButton.hide()}
 
+const canEdit=e=>isAdm()||(e.byId===me.id&&e.s==='Нова'&&!e.cr);
 function openErr(id){
  const e=errs.find(x=>x.id===id);if(!e)return;const s=solOf(e.sol);
  openSheet(`<div class="row"><h2 style="margin:0">Помилка № ${e.id}</h2><span class="st ${SCLS[e.s]||'new'}">${esc(e.s)}</span></div>
@@ -337,8 +344,10 @@ function openErr(id){
   <button class="linkbtn" id="nsl">＋ Немає потрібного — створити рішення</button>
   <p class="hint">Коли ви оберете нове рішення і збережете, пояснення піде в Telegram автору і всім людям ділянки «${esc(e.r)}».</p>
   <div style="margin-top:14px"><button class="btn" id="esv">Зберегти</button></div></div>`:''}
+ ${canEdit(e)?`<div style="margin-top:12px"><button class="btn sec" id="eedit">Редагувати запис</button></div>${isAdm()?'':'<p class="hint">Можна виправити, поки адміністратор не взяв запис у роботу.</p>'}`:''}
  <div style="margin-top:12px"><button class="btn sec" id="cls">Закрити</button></div>`);
  $('cls').onclick=close;
+ const eb=$('eedit');if(eb)eb.onclick=()=>{draft={editId:e.id,o:e.o,st:e.st,c:e.c,r:e.r,tx:e.tx,ls:(e.ls||[]).slice(),mk:e.mk||OWN,ph:e.ph.slice()};close();tab='new';render();window.scrollTo(0,0)};
  const nsl=$('nsl');if(nsl)nsl.onclick=()=>{held={id:e.id,cost:$('ec').value,s:$('es').value,cause:$('ecs').value,ls:adLs.slice(),mk:$('emk').value,cr:$('ecr').value,crWhy:$('ecrw').value,early:$('eel').checked};solForm(Object.assign({},e,{cause:held.cause}))};
  adLs=(e.ls||[]).slice();
  if(isAdm()&&held&&held.id===e.id){$('ec').value=held.cost;$('es').value=held.s;$('ecs').value=held.cause;adLs=held.ls;$('emk').value=held.mk;$('ecr').value=held.cr;$('ecrw').value=held.crWhy;$('eel').checked=held.early;held=null}

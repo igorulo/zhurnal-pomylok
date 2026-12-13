@@ -16,7 +16,7 @@
  */
 
 /** Версія коду сервера. Мінідодаток показує попередження, якщо вона застаріла. */
-const VERSION = '0.8';
+const VERSION = '0.9';
 
 const SHEETS = {
   E: { name: 'Помилки', head: ['ID', 'Дата', 'Замовлення', 'Етап', 'Що не так', 'Ділянка', 'Автор', 'Автор ID', 'Опис', 'Фото', 'Статус', 'Вартість, грн', 'Причина', 'Рішення ID', 'Оновлено', 'Види втрат (Lean)', 'Хто виготовляв', 'Зараховано', 'Чому не зараховано', 'Виявлено до клієнта'] },
@@ -133,6 +133,7 @@ function route(b, me) {
   switch (b.action) {
     case 'init': return { me: pub, errors: errors(adm), sols: sols(), users: adm ? users() : [], makers: makers().filter(m => adm || m.on), rates: rates(), version: VERSION };
     case 'add': return add(b, me);
+    case 'edit': return editErr(b, me, adm);
     case 'update': need(); return update(b);
     case 'addSol': need(); return addSol(b);
     case 'setUser': need(); return setUser(b, me);
@@ -179,6 +180,25 @@ function add(b, me) {
   sh('E').appendRow([id, new Date(), o, b.st, b.c, b.r, clean(me.name, 80), me.id, tx, ph.join(','), 'Нова', '', '', '', new Date(), losses(b.ls).join(', '), maker(b.mk)]);
   notifyAdmins('🔴 <b>Нова помилка № ' + id + '</b>\n' + h(String(b.o).trim()) + '\n' + h(b.st) + ' · ' + h(b.c) + ' · ' + h(b.r) + (maker(b.mk) !== OWN ? '\nВиготовляв: ' + h(maker(b.mk)) : '') + (losses(b.ls).length ? '\nВтрати: ' + h(losses(b.ls).join(', ')) : '') + '\n\n' + h(String(b.tx).trim().slice(0, 2000)) + '\n\nЗаписав(-ла): ' + h(me.name), ph[0]);
   return { id: id };
+}
+
+/** Автор може виправити свій запис, поки адміністратор його не взяв у роботу (статус «Нова», не зараховано). Адмін — будь-коли. */
+function editErr(b, me, adm) {
+  const r = rows('E');
+  const i = r.findIndex(x => +x[0] === +b.id);
+  if (i < 0) throw new Error('Помилку не знайдено.');
+  const old = r[i];
+  if (!adm && String(old[7]) !== me.id) throw new Error('Редагувати можна лише власні записи.');
+  if (!adm && (String(old[10] || 'Нова') !== 'Нова' || String(old[17] || '') !== '')) throw new Error('Запис уже взято в роботу — редагувати може лише адміністратор.');
+  const o = clean(b.o, 120), tx = clean(b.tx, 2000);
+  if (!o || !tx || STAGES.indexOf(b.st) < 0 || CATS.indexOf(b.c) < 0 || AREAS.indexOf(b.r) < 0) throw new Error('Заповніть замовлення, етап, що не так, ділянку й опис.');
+  const had = String(old[9]).split(',').filter(Boolean);
+  const list = (b.photos || []).slice(0, 6);
+  const ph = list.map((p, k) => /^data:/.test(String(p)) ? savePhoto(p, k) : (had.indexOf(String(p)) >= 0 ? String(p) : null)).filter(Boolean);
+  sh('E').getRange(i + 2, 3, 1, 8).setValues([[o, b.st, b.c, b.r, old[6], old[7], tx, ph.join(',')]]);
+  sh('E').getRange(i + 2, 15, 1, 3).setValues([[new Date(), losses(b.ls).join(', '), maker(b.mk)]]);
+  if (!adm) notifyAdmins('✏️ Запис № ' + old[0] + ' (' + h(String(b.o).trim()) + ') відредаговано автором: ' + h(me.name));
+  return { ok: true, id: +old[0] };
 }
 
 function savePhoto(d, i) {
